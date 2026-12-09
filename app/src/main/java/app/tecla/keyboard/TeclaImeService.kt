@@ -1,6 +1,8 @@
 package app.tecla.keyboard
 
 import android.content.Intent
+import android.content.SharedPreferences
+import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.SystemClock
@@ -15,6 +17,7 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import androidx.preference.PreferenceManager
 import app.tecla.keyboard.logic.Accents
 import app.tecla.keyboard.logic.DeleteOp
 import app.tecla.keyboard.logic.ShiftController
@@ -26,6 +29,9 @@ import app.tecla.keyboard.model.KeyAction
 import app.tecla.keyboard.model.KeyboardPage
 import app.tecla.keyboard.model.Layouts
 import app.tecla.keyboard.model.SpecialKey
+import app.tecla.keyboard.settings.KeyboardSettings
+import app.tecla.keyboard.settings.MapSource
+import app.tecla.keyboard.settings.ThemeChoice
 import app.tecla.keyboard.ui.EmojiPane
 import app.tecla.keyboard.ui.KeyboardState
 import app.tecla.keyboard.ui.KeyboardTheme
@@ -47,12 +53,55 @@ class TeclaImeService :
     private var pendingAccent: Accent? = null
     private var ctrl = false
     private var alt = false
+    private lateinit var prefs: SharedPreferences
+    private var settings = KeyboardSettings.DEFAULT
+
+    // Kept in a field: SharedPreferences only holds listeners weakly.
+    private val settingsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> loadSettings() }
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        prefs.registerOnSharedPreferenceChangeListener(settingsListener)
+        loadSettings()
+    }
+
+    override fun onDestroy() {
+        prefs.unregisterOnSharedPreferenceChangeListener(settingsListener)
+        super.onDestroy()
+    }
+
+    /** Reads the settings and applies them; called at start and whenever one changes. */
+    private fun loadSettings() {
+        settings = KeyboardSettings.read(MapSource(prefs.all))
+        shift.autoCapsTapTurnsOff = settings.autoCapsTapTurnsOff
+        keyboardView?.setSettings(settings)
+        emojiPane?.setSettings(settings)
+        updatePaneSize()
+        applyTheme()
+        refreshAutoCaps()
+        render()
+    }
+
+    /** The emoji pane covers exactly the keys, whose height depends on the key height setting. */
+    private fun updatePaneSize() {
+        val keyboard = keyboardView ?: return
+        val pane = emojiPane ?: return
+        val params = pane.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (params.height != keyboard.keysHeight || params.topMargin != keyboard.keysTop) {
+            params.height = keyboard.keysHeight
+            params.topMargin = keyboard.keysTop
+            pane.layoutParams = params
+        }
+    }
 
     override fun onCreateInputView(): View {
         val keys = FrameLayout(this)
         val keyboard = KeyboardView(this, this)
+        keyboard.setSettings(settings)
         keys.addView(keyboard, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val pane = EmojiPane(this, this)
+        pane.setSettings(settings)
         val paneParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, keyboard.keysHeight).apply {
             topMargin = keyboard.keysTop
         }
@@ -94,7 +143,8 @@ class TeclaImeService :
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         page = when (info.inputType and InputType.TYPE_MASK_CLASS) {
-            InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE, InputType.TYPE_CLASS_DATETIME -> KeyboardPage.NUMBERS
+            InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE, InputType.TYPE_CLASS_DATETIME ->
+                if (settings.numbersPage) KeyboardPage.NUMBERS else KeyboardPage.LETTERS
             else -> KeyboardPage.LETTERS
         }
         if (!restarting) {
@@ -154,12 +204,19 @@ class TeclaImeService :
     // ---------------------------------------------------------------- state
 
     private fun applyTheme() {
-        val theme = KeyboardTheme.BLACKOUT
+        val theme = when (settings.theme) {
+            ThemeChoice.BLACKOUT -> KeyboardTheme.BLACKOUT
+            ThemeChoice.DARK -> KeyboardTheme.DARK
+            ThemeChoice.LIGHT -> KeyboardTheme.LIGHT
+            ThemeChoice.SYSTEM -> if (isNightMode()) KeyboardTheme.BLACKOUT else KeyboardTheme.LIGHT
+        }
         keyboardView?.setTheme(theme)
         emojiPane?.setTheme(theme)
         navFiller?.setBackgroundColor(theme.background)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) setLegacyNavigationBarColor(theme.background)
     }
+
+    private fun isNightMode() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
     /** Before Android 15 the system draws the navigation bar under the keyboard; color it to match. */
     @Suppress("DEPRECATION")
@@ -169,7 +226,8 @@ class TeclaImeService :
 
     private fun render() {
         val view = keyboardView ?: return
-        val (label, accent) = enterKeyStyle(currentInputEditorInfo?.imeOptions ?: 0)
+        val (word, accent) = enterKeyStyle(currentInputEditorInfo?.imeOptions ?: 0)
+        val label = word?.takeIf { settings.enterLabels }
         view.setState(
             KeyboardState(
                 layout = Layouts.forPage(page),
@@ -213,7 +271,7 @@ class TeclaImeService :
     private fun refreshAutoCaps() {
         val info = currentInputEditorInfo
         val ic = currentInputConnection
-        val caps = isProseField(info) && ic != null && selStart == selEnd && ic.getCursorCapsMode(info.inputType) != 0
+        val caps = settings.autoCaps && isProseField(info) && ic != null && selStart == selEnd && ic.getCursorCapsMode(info.inputType) != 0
         shift.applyAutoCaps(caps)
     }
 
@@ -418,7 +476,7 @@ class TeclaImeService :
     }
 
     private fun openSettings() {
-        startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     override fun onCursorMove(dx: Int, dy: Int, selecting: Boolean) {

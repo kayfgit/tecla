@@ -17,10 +17,11 @@ import android.widget.BaseAdapter
 import android.widget.GridView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.edit
 import app.tecla.keyboard.logic.DeleteRepeat
 import app.tecla.keyboard.logic.EmojiData
 import app.tecla.keyboard.logic.EmojiGroup
-import app.tecla.keyboard.logic.RepeatTiming
+import app.tecla.keyboard.settings.KeyboardSettings
 import java.util.concurrent.FutureTask
 
 /** Emoji picker shown in place of the keys: a scrolling grid with category tabs, ABC and delete. */
@@ -35,7 +36,7 @@ class EmojiPane(context: Context, private val listener: Listener) : LinearLayout
 
     private fun dp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics)
 
-    private val prefs = context.getSharedPreferences("emoji", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private var theme = KeyboardTheme.BLACKOUT
 
     /**
@@ -45,12 +46,12 @@ class EmojiPane(context: Context, private val listener: Listener) : LinearLayout
      */
     private val groupsTask = FutureTask { loadGroups() }.also { Thread(it, "tecla-emoji").start() }
     private val groups: List<EmojiGroup> get() = groupsTask.get()
-    private var recent: List<String> = prefs.getString(KEY_RECENT, "").orEmpty().split(' ').filter { it.isNotBlank() }
+    private var settings = KeyboardSettings.DEFAULT
+    private var recent: List<String> = loadRecent()
     private var selected = -1 // -1 = recent
     private var shown: List<String> = emptyList()
     private val tabs = mutableListOf<TextView>()
     private val handler = Handler(Looper.getMainLooper())
-    private var timing = RepeatTiming.DEFAULT
     private var deleteRepeat: DeleteRepeat? = null
     private var deleteRunnable = Runnable {}
 
@@ -77,10 +78,12 @@ class EmojiPane(context: Context, private val listener: Listener) : LinearLayout
         adapter = this@EmojiPane.adapter
         setOnItemClickListener { view, _, position, _ ->
             val emoji = shown[position]
-            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            haptic(view)
             listener.onEmoji(emoji)
-            recent = EmojiData.addRecent(recent, emoji)
-            prefs.edit().putString(KEY_RECENT, recent.joinToString(" ")).apply()
+            if (settings.emojiRecentsMax > 0) {
+                recent = EmojiData.addRecent(recent, emoji, settings.emojiRecentsMax)
+                prefs.edit { putString(KEY_RECENT, recent.joinToString(" ")) }
+            }
         }
     }
 
@@ -99,8 +102,23 @@ class EmojiPane(context: Context, private val listener: Listener) : LinearLayout
         applyTheme()
     }
 
-    /** Called each time the pane opens: starts on recents if there are any. */
+    fun setSettings(newSettings: KeyboardSettings) {
+        settings = newSettings
+    }
+
+    private fun loadRecent(): List<String> =
+        prefs.getString(KEY_RECENT, "").orEmpty().split(' ').filter { it.isNotBlank() }.take(settings.emojiRecentsMax)
+
+    private fun haptic(view: View) {
+        if (settings.haptics) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+    }
+
+    /**
+     * Called each time the pane opens: starts on recents if there are any. Recents are read again
+     * so clearing them or keeping fewer in settings shows straight away.
+     */
     fun open() {
+        recent = loadRecent()
         select(if (recent.isNotEmpty()) -1 else 0)
     }
 
@@ -132,7 +150,7 @@ class EmojiPane(context: Context, private val listener: Listener) : LinearLayout
         setTextSize(TypedValue.COMPLEX_UNIT_SP, if (label.length > 2) 15f else 18f)
         layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, weight)
         setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            haptic(it)
             onClick()
         }
     }
@@ -144,9 +162,9 @@ class EmojiPane(context: Context, private val listener: Listener) : LinearLayout
         setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    haptic(v)
                     listener.onEmojiDelete()
-                    val repeat = DeleteRepeat(timing)
+                    val repeat = DeleteRepeat(settings.repeatTiming)
                     deleteRepeat = repeat
                     postDeleteAt(repeat, repeat.start(SystemClock.uptimeMillis()))
                 }
@@ -216,11 +234,17 @@ class EmojiPane(context: Context, private val listener: Listener) : LinearLayout
         for (i in 0 until bar.childCount) (bar.getChildAt(i) as? TextView)?.setTextColor(theme.keyText)
     }
 
-    private companion object {
-        const val KEY_RECENT = "recent"
+    companion object {
+        private const val PREFS = "emoji"
+        private const val KEY_RECENT = "recent"
+
+        /** Forgets the recent emoji (from the settings screen). */
+        fun clearRecent(context: Context) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { remove(KEY_RECENT) }
+        }
 
         /** Tab icon for each Unicode emoji group, in display order. */
-        val GROUP_ICONS = linkedMapOf(
+        private val GROUP_ICONS = linkedMapOf(
             "Smileys & Emotion" to "😀",
             "People & Body" to "👋",
             "Animals & Nature" to "🐻",
