@@ -39,9 +39,4 @@ class AccentsTest {
     fun `non letters keep the accent before them`() {
         assertEquals("^1", Accents.compose(Accent.CIRCUMFLEX, "1"))
     }
-
-    @Test
-    fun `every accent label is a dotted circle with the mark`() {
-        for (a in Accent.entries) assertEquals("◌${a.combining}", a.label)
-    }
 }

@@ -29,6 +29,7 @@ import app.tecla.keyboard.model.KeyStyle
 import app.tecla.keyboard.model.KeyboardGeometry
 import app.tecla.keyboard.model.KeyboardPage
 import app.tecla.keyboard.model.PlacedKey
+import app.tecla.keyboard.model.cornerLabel
 import app.tecla.keyboard.model.heldAction
 import kotlin.math.abs
 import kotlin.math.max
@@ -175,18 +176,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         for ((corner, cornerAction) in key.corners) drawCorner(canvas, r, corner, cornerAction)
     }
 
-    private fun cornerLabel(action: KeyAction): String = when (action) {
-        is KeyAction.Text -> action.text
-        is KeyAction.Dead -> action.accent.label
-        is KeyAction.Special -> action.key.label
-        KeyAction.Ctrl -> "ctrl"
-        KeyAction.Alt -> "alt"
-        KeyAction.SwitchKeyboard -> "⌨︎"
-        KeyAction.Emoji -> "☺︎"
-        KeyAction.Settings -> "⚙︎"
-        else -> ""
-    }
-
     private fun isCornerActive(action: KeyAction) = when (action) {
         is KeyAction.Dead -> action.accent == state.pendingAccent
         KeyAction.Ctrl -> state.ctrl
@@ -200,7 +189,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             drawAccentHint(canvas, r, corner, action)
             return
         }
-        val label = cornerLabel(action)
+        val label = action.cornerLabel
         val word = label.length > 2
         val size = sp(if (word) 9.5f else 11f)
         val color = if (isCornerActive(action)) theme.accent else theme.hint
@@ -422,7 +411,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         strokePaint.strokeWidth = oldWidth
 
         val cornerAction = p.corner?.let { pk.key.corners[it] }
-        val label = if (cornerAction != null) cornerLabel(cornerAction) else letterCase(pk.key.label)
+        val label = if (cornerAction != null) cornerAction.cornerLabel else letterCase(pk.key.label)
         val color = if (cornerAction != null) theme.accent else theme.keyText
         drawLabel(canvas, label, (headLeft + headRight) / 2, (headTop + headBottom) / 2, sp(34f), color)
     }

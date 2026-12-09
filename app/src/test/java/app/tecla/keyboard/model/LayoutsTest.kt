@@ -144,6 +144,18 @@ class LayoutsTest {
     }
 
     @Test
+    fun `swiping to an accent corner previews the plain accent mark, as the corner hint shows it`() {
+        for (accent in Accent.entries) assertEquals(accent.spacing, KeyAction.Dead(accent).cornerLabel)
+    }
+
+    @Test
+    fun `corner labels for symbols, keys and modifiers`() {
+        assertEquals("!", KeyAction.Text("!").cornerLabel)
+        assertEquals("esc", KeyAction.Special(SpecialKey.ESCAPE).cornerLabel)
+        assertEquals("alt", KeyAction.Alt.cornerLabel)
+    }
+
+    @Test
     fun `holding a symbol corner repeats the symbol, other corners do not repeat`() {
         val key = Key(
             KeyAction.Text("e"),
