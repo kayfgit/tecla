@@ -75,6 +75,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private var theme = KeyboardTheme.BLACKOUT
     private var state = KeyboardState()
     private var geometry: KeyboardGeometry? = null
+    private var timing = RepeatTiming.DEFAULT
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -480,7 +481,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         haptic(HapticFeedbackConstants.KEYBOARD_TAP)
         when (val action = pk.key.action) {
             KeyAction.Shift -> listener.onShiftDown()
-            KeyAction.Delete -> schedule(p, REPEAT_DELAY_MS) { deleteRepeat(p) }
+            KeyAction.Delete -> schedule(p, timing.deleteDelayMs) { deleteRepeat(p) }
             KeyAction.Space -> schedule(p, SPACE_LONG_PRESS_MS) {
                 if (p.mode == Mode.PRESS) {
                     enterCursorMode(p)
@@ -511,7 +512,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                     cancelPending(p)
                     p.mode = Mode.DELETE_GESTURE
                     p.deleteTracker.op?.let { performDelete(it, 1) }
-                    if (p.deleteTracker.repeats) schedule(p, REPEAT_DELAY_MS) { swipeRepeat(p) }
+                    if (p.deleteTracker.repeats) schedule(p, timing.deleteDelayMs) { swipeRepeat(p) }
                 }
                 else -> if (p.key.key.corners.isNotEmpty()) {
                     val corner = cornerOf(x - p.startX, y - p.startY, cornerSwipeThreshold)?.takeIf { it in p.key.key.corners }
@@ -584,7 +585,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         p.mode = Mode.DELETE_REPEAT
         p.repeatCount++
         listener.onDelete(DeleteOp.CHAR_BACK, 1)
-        scheduleNext(p, RepeatTiming.deleteInterval(p.repeatCount)) { deleteRepeat(p) }
+        scheduleNext(p, timing.deleteInterval(p.repeatCount)) { deleteRepeat(p) }
     }
 
     /** A held delete swipe repeats: letters forward speed up like holding delete, words at a steady pace. */
@@ -594,7 +595,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             performDelete(op, 1)
             p.repeatCount++
         }
-        val interval = if (op == DeleteOp.CHAR_FORWARD) RepeatTiming.deleteInterval(p.repeatCount) else WORD_REPEAT_INTERVAL_MS
+        val interval = if (op == DeleteOp.CHAR_FORWARD) timing.deleteInterval(p.repeatCount) else WORD_REPEAT_INTERVAL_MS
         scheduleNext(p, interval) { swipeRepeat(p) }
     }
 
@@ -604,7 +605,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         if (held == null) {
             cancelPending(p)
         } else {
-            schedule(p, REPEAT_DELAY_MS) { keyRepeat(p, held) }
+            schedule(p, timing.keyDelayMs) { keyRepeat(p, held) }
         }
     }
 
@@ -613,21 +614,14 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         if (p.mode != Mode.PRESS && p.mode != Mode.KEY_REPEAT) return
         p.mode = Mode.KEY_REPEAT
         listener.onAction(action)
-        scheduleNext(p, RepeatTiming.KEY_INTERVAL_MS) { keyRepeat(p, action) }
+        scheduleNext(p, timing.keyIntervalMs) { keyRepeat(p, action) }
     }
 
     private fun schedule(p: Pointer, delayMs: Long, block: () -> Unit) = scheduleAt(p, SystemClock.uptimeMillis() + delayMs, block)
 
-    /**
-     * Schedules the next step of a repeat [intervalMs] after the previous one was due (not after it
-     * ran), so the time each repeat takes does not pile up and slow fast repeats down. After a long
-     * stall it restarts from now instead of firing a burst to catch up.
-     */
-    private fun scheduleNext(p: Pointer, intervalMs: Long, block: () -> Unit) {
-        val now = SystemClock.uptimeMillis()
-        val due = p.dueAt + intervalMs
-        scheduleAt(p, if (now - due > 2 * intervalMs) now else due, block)
-    }
+    /** Schedules the next step of a repeat; see [RepeatTiming.nextDueAt]. */
+    private fun scheduleNext(p: Pointer, intervalMs: Long, block: () -> Unit) =
+        scheduleAt(p, RepeatTiming.nextDueAt(p.dueAt, intervalMs, SystemClock.uptimeMillis()), block)
 
     private fun scheduleAt(p: Pointer, atMs: Long, block: () -> Unit) {
         cancelPending(p)
@@ -654,7 +648,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
     private companion object {
         const val ROWS = 4
-        const val REPEAT_DELAY_MS = RepeatTiming.START_DELAY_MS
         const val WORD_REPEAT_INTERVAL_MS = 230L
         const val SPACE_LONG_PRESS_MS = 350L
         const val LONG_PRESS_MS = 450L

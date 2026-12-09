@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -16,8 +17,10 @@ import android.widget.BaseAdapter
 import android.widget.GridView
 import android.widget.LinearLayout
 import android.widget.TextView
+import app.tecla.keyboard.logic.DeleteRepeat
 import app.tecla.keyboard.logic.EmojiData
 import app.tecla.keyboard.logic.EmojiGroup
+import app.tecla.keyboard.logic.RepeatTiming
 
 /** Emoji picker shown in place of the keys: a scrolling grid with category tabs, ABC and delete. */
 @SuppressLint("ViewConstructor")
@@ -39,6 +42,9 @@ class EmojiPane(context: Context, private val listener: Listener) : LinearLayout
     private var shown: List<String> = emptyList()
     private val tabs = mutableListOf<TextView>()
     private val handler = Handler(Looper.getMainLooper())
+    private var timing = RepeatTiming.DEFAULT
+    private var deleteRepeat: DeleteRepeat? = null
+    private var deleteRunnable = Runnable {}
 
     private val adapter = object : BaseAdapter() {
         override fun getCount() = shown.size
@@ -123,27 +129,58 @@ class EmojiPane(context: Context, private val listener: Listener) : LinearLayout
         }
     }
 
-    /** Delete button that repeats while held, like the keyboard's delete key. */
+    /** Delete button that repeats while held, with the same timing as the keyboard's delete key. */
     @SuppressLint("ClickableViewAccessibility")
     private fun deleteButton() = barButton("⌫", 1.4f) {}.apply {
         setOnClickListener(null)
-        val repeat = object : Runnable {
-            override fun run() {
-                listener.onEmojiDelete()
-                handler.postDelayed(this, 55L)
-            }
-        }
         setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     listener.onEmojiDelete()
-                    handler.postDelayed(repeat, 400L)
+                    val repeat = DeleteRepeat(timing)
+                    deleteRepeat = repeat
+                    postDeleteAt(repeat, repeat.start(SystemClock.uptimeMillis()))
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> handler.removeCallbacks(repeat)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> stopRepeats()
             }
             true
         }
+    }
+
+    private fun postDeleteAt(repeat: DeleteRepeat, atMs: Long) {
+        handler.removeCallbacks(deleteRunnable)
+        deleteRunnable = Runnable {
+            if (deleteRepeat === repeat) {
+                listener.onEmojiDelete()
+                postDeleteAt(repeat, repeat.next(SystemClock.uptimeMillis()))
+            }
+        }
+        handler.postAtTime(deleteRunnable, atMs)
+    }
+
+    /**
+     * Stops a held delete. The button may never see the finger lift if the keyboard is hidden or
+     * the pane closes while it is held, so this is also called then; otherwise it would keep deleting.
+     */
+    fun stopRepeats() {
+        deleteRepeat = null
+        handler.removeCallbacks(deleteRunnable)
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) stopRepeats()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != VISIBLE) stopRepeats()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopRepeats()
+        super.onDetachedFromWindow()
     }
 
     private fun select(index: Int) {

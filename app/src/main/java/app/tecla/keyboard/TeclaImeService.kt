@@ -115,6 +115,7 @@ class TeclaImeService :
 
     override fun onFinishInputView(finishingInput: Boolean) {
         keyboardView?.cancelAll()
+        emojiPane?.stopRepeats()
         super.onFinishInputView(finishingInput)
     }
 
@@ -185,7 +186,7 @@ class TeclaImeService :
 
     private fun showEmoji(show: Boolean) {
         val pane = emojiPane ?: return
-        if (show) pane.open()
+        if (show) pane.open() else pane.stopRepeats()
         pane.visibility = if (show) View.VISIBLE else View.GONE
         // Keep the keyboard laid out (INVISIBLE, not GONE) so the window keeps its height.
         keyboardView?.visibility = if (show) View.INVISIBLE else View.VISIBLE
