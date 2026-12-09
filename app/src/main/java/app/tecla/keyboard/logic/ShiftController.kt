@@ -10,17 +10,27 @@ class ShiftController {
     var mode: ShiftMode = ShiftMode.OFF
         private set
 
+    /**
+     * When shift is on only because of auto-capitalization, whether tapping it turns it off (like the
+     * iPhone) instead of moving on to caps lock.
+     */
+    var autoCapsTapTurnsOff = false
+
     private var held = false
     private var typedWhileHeld = false
+
+    /** True while the one-shot shift was set by auto-capitalization, not by a tap. */
+    private var autoCapped = false
 
     val isUpperCase: Boolean get() = held || mode != ShiftMode.OFF
 
     fun onPress() {
         mode = when (mode) {
             ShiftMode.OFF -> ShiftMode.ONCE
-            ShiftMode.ONCE -> ShiftMode.LOCKED
+            ShiftMode.ONCE -> if (autoCapped && autoCapsTapTurnsOff) ShiftMode.OFF else ShiftMode.LOCKED
             ShiftMode.LOCKED -> ShiftMode.OFF
         }
+        autoCapped = false
         held = true
         typedWhileHeld = false
     }
@@ -36,18 +46,26 @@ class ShiftController {
             typedWhileHeld = true
         } else if (mode == ShiftMode.ONCE) {
             mode = ShiftMode.OFF
+            autoCapped = false
         }
     }
 
     /** Applies the editor's auto-capitalization hint unless the user is controlling shift. */
     fun applyAutoCaps(capitalize: Boolean) {
         if (held || mode == ShiftMode.LOCKED) return
-        mode = if (capitalize) ShiftMode.ONCE else ShiftMode.OFF
+        if (!capitalize) {
+            mode = ShiftMode.OFF
+            autoCapped = false
+        } else if (mode == ShiftMode.OFF) {
+            mode = ShiftMode.ONCE
+            autoCapped = true
+        }
     }
 
     fun reset() {
         mode = ShiftMode.OFF
         held = false
         typedWhileHeld = false
+        autoCapped = false
     }
 }
