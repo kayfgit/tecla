@@ -19,7 +19,7 @@ See [CHANGELOG.md](CHANGELOG.md) for details.
 
 ## Build and install
 
-Requires JDK 17 and the Android SDK (platform 34).
+Requires JDK 17 and the Android SDK (platform 37).
 
 ```bash
 ./gradlew assembleDebug

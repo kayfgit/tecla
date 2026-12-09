@@ -77,7 +77,7 @@ sealed interface KeyAction {
 
 /**
  * Whether holding a key with this action keeps typing it: letters, numbers and symbols, plus the
- * Fn page's arrows and forward delete. (Delete has its own repeat that speeds up to whole words.)
+ * Fn page's arrows and forward delete. (Delete has its own repeat, which speeds up the longer it is held.)
  */
 val KeyAction.repeatsWhenHeld: Boolean
     get() = this is KeyAction.Text || (this is KeyAction.Special && key.repeats)
