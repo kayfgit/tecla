@@ -21,6 +21,7 @@ import app.tecla.keyboard.logic.DeleteRepeat
 import app.tecla.keyboard.logic.EmojiData
 import app.tecla.keyboard.logic.EmojiGroup
 import app.tecla.keyboard.logic.RepeatTiming
+import java.util.concurrent.FutureTask
 
 /** Emoji picker shown in place of the keys: a scrolling grid with category tabs, ABC and delete. */
 @SuppressLint("ViewConstructor")
@@ -36,7 +37,14 @@ class EmojiPane(context: Context, private val listener: Listener) : LinearLayout
 
     private val prefs = context.getSharedPreferences("emoji", Context.MODE_PRIVATE)
     private var theme = KeyboardTheme.BLACKOUT
-    private val groups: List<EmojiGroup> by lazy { loadGroups() }
+
+    /**
+     * Loading reads ~1,900 emoji and checks each against the font, which is slow enough to stutter
+     * the first time the pane opens, so it starts on a background thread when the keyboard is created.
+     * If the pane opens before it is done, [groups] waits for it.
+     */
+    private val groupsTask = FutureTask { loadGroups() }.also { Thread(it, "tecla-emoji").start() }
+    private val groups: List<EmojiGroup> get() = groupsTask.get()
     private var recent: List<String> = prefs.getString(KEY_RECENT, "").orEmpty().split(' ').filter { it.isNotBlank() }
     private var selected = -1 // -1 = recent
     private var shown: List<String> = emptyList()
