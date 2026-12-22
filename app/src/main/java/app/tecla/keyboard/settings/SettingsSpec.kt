@@ -1,6 +1,7 @@
 package app.tecla.keyboard.settings
 
 import app.tecla.keyboard.logic.CursorSpeed
+import app.tecla.keyboard.model.EditCommand
 import app.tecla.keyboard.model.LetterLayout
 
 /** Where saved settings are read from: SharedPreferences in the app, a plain map in tests. */
@@ -55,7 +56,7 @@ data class Choice(
     fun read(source: SettingsSource): String = source.string(key)?.takeIf { v -> options.any { it.value == v } } ?: default
 }
 
-data class Section(val title: String, val items: List<Setting>)
+data class Section(val title: String, val summary: String, val items: List<Setting>)
 
 /**
  * Every setting, with its default, limits and the text shown on the settings screen. The defaults
@@ -89,6 +90,8 @@ object SettingsSpec {
     val KEY_PREVIEW = Toggle("key_preview", "Key preview", "Show a magnified key above your finger while you press it", true)
     val CORNER_HINTS =
         Toggle("corner_hints", "Corner symbols on letters", "Show the numbers, symbols and accents in the letters' corners", true)
+    val HINT_STRENGTH =
+        Slider("hint_strength", "Corner symbol strength", "How strongly the symbols in the corners stand out", 100, 40, 200, "%", step = 10)
     val ENTER_LABELS =
         Toggle("enter_labels", "Words on the return key", "Show go, search, send, done, next or previous instead of the arrow", true)
 
@@ -247,6 +250,76 @@ object SettingsSpec {
             true
         )
 
+    // ------------------------------------------------------------ finishing words
+    val PULL = Toggle(
+        "pull",
+        "Pull up on space to finish the word",
+        "Type a few letters, then swipe up on the space bar; slide sideways to choose. Nothing ever changes on its own",
+        true
+    )
+    val PULL_DISTANCE = Slider("pull_distance", "Pull distance", "How far to swipe up on space, in dp", 20, 10, 60, "dp")
+    val PULL_CHOICES = Slider("pull_choices", "Words to choose from", "How many words to show while pulling", 5, 1, 5, "words")
+    val PULL_SPACE = Toggle(
+        "pull_space",
+        "Space after a finished word",
+        "Add a space after the word; typing punctuation next removes it again",
+        true
+    )
+    val LEARN_WORDS = Toggle(
+        "learn_words",
+        "Learn my words",
+        "Remember the words you type, only on this phone. Never in passwords or private fields, and never anything with digits",
+        true
+    )
+    val STARTER_WORDS = Choice(
+        "starter_words",
+        "Starter words",
+        "Common words to finish before the keyboard knows yours",
+        default = "phone",
+        options = listOf(
+            Option("phone", "Same languages as the phone"),
+            Option("en", "English"),
+            Option("es", "Spanish"),
+            Option("fr", "French"),
+            Option("it", "Italian"),
+            Option("pt", "Portuguese"),
+            Option("none", "None, only words I type")
+        )
+    )
+
+    // ------------------------------------------------------------ edit keys
+    val EDIT_KEYS = Toggle(
+        "edit_keys",
+        "Edit keys while moving the cursor",
+        "While you hold space, the other keys copy, paste, undo and more. Off: any key starts or stops selecting",
+        true
+    )
+    val CLIP_COUNT = Slider(
+        "clip_count",
+        "Recent copies kept",
+        "How many copied texts to keep for pasting, in memory only (0 turns it off). Passwords marked as sensitive are skipped",
+        10,
+        0,
+        10,
+        "copies"
+    )
+
+    /** What each spot does while space is held, named by the letter QWERTY has there. */
+    val EDIT_COMMANDS: Map<Char, Choice> = EditCommand.DEFAULTS.mapValues { (spot, command) ->
+        Choice(
+            "edit_key_$spot",
+            "Edit key ${spot.uppercase()}",
+            "What this spot (${spot.uppercase()} on QWERTY) does while space is held",
+            default = command.name,
+            options = EditCommand.entries.map { Option(it.name, it.title) }
+        )
+    }
+
+    // ------------------------------------------------------------ shortcuts
+    val CTRL_HOLD = Toggle("ctrl_hold", "Hold ctrl for shortcuts", "Hold ctrl while pressing keys, as well as tapping it first", true)
+    val SHORTCUT_SHIFT =
+        Toggle("shortcut_shift", "Shift in shortcuts", "Use shift with ctrl, alt, Tab, Home, End and the arrows (Ctrl+Shift+V)", true)
+
     // ------------------------------------------------------------ fn and emoji
     val FN_LONG_PRESS = Toggle("fn_long_press", "Hold Fn to pick a keyboard", "Long-press Fn to open the keyboard picker", true)
     val FN_LONG_PRESS_TIME =
@@ -255,14 +328,20 @@ object SettingsSpec {
         Slider("emoji_recents", "Recent emoji kept", "How many recent emoji to remember (0 turns recents off)", 40, 0, 100, "emoji")
 
     val sections = listOf(
-        Section("Look", listOf(THEME, KEY_HEIGHT, KEY_HEIGHT_LANDSCAPE, LABEL_SIZE, KEY_PREVIEW, CORNER_HINTS, ENTER_LABELS)),
-        Section("Layout", listOf(LETTER_LAYOUT)),
+        Section(
+            "Look",
+            "Theme, key size, corner symbols",
+            listOf(THEME, KEY_HEIGHT, KEY_HEIGHT_LANDSCAPE, LABEL_SIZE, KEY_PREVIEW, CORNER_HINTS, HINT_STRENGTH, ENTER_LABELS)
+        ),
+        Section("Layout", "QWERTY, QWERTZ, AZERTY, Dvorak, Colemak…", listOf(LETTER_LAYOUT)),
         Section(
             "Typing",
+            "Vibration, capitals, corner swipes",
             listOf(HAPTICS, AUTO_CAPS, SHIFT_AFTER_AUTO_CAPS, NUMBERS_PAGE, CORNER_SWIPES, CORNER_SWIPE_DISTANCE, NAVIGATION_CORNERS)
         ),
         Section(
             "Hold to repeat",
+            "Delays and speeds for keys and delete",
             listOf(
                 KEY_REPEAT,
                 KEY_REPEAT_DELAY,
@@ -274,13 +353,29 @@ object SettingsSpec {
                 DELETE_FAST_AFTER
             )
         ),
-        Section("Delete swipes", listOf(DELETE_SWIPES, DELETE_SWIPE_DISTANCE, DELETE_SWIPE_REPEAT, WORD_REPEAT_INTERVAL)),
+        Section(
+            "Delete swipes",
+            "Words, lines and letters forward",
+            listOf(DELETE_SWIPES, DELETE_SWIPE_DISTANCE, DELETE_SWIPE_REPEAT, WORD_REPEAT_INTERVAL)
+        ),
         Section(
             "Space bar",
+            "Moving the cursor",
             listOf(TRACKPAD, TRACKPAD_LONG_PRESS, TRACKPAD_SLIDE_DISTANCE, CURSOR_STEP_X, CURSOR_STEP_Y, TWO_FINGER_SELECT)
         ),
-        Section("Fn key", listOf(FN_LONG_PRESS, FN_LONG_PRESS_TIME)),
-        Section("Emoji", listOf(EMOJI_RECENTS))
+        Section(
+            "Finish words",
+            "Swipe up on space to complete, accent or fix a word",
+            listOf(PULL, PULL_DISTANCE, PULL_CHOICES, PULL_SPACE, LEARN_WORDS, STARTER_WORDS)
+        ),
+        Section(
+            "Edit keys and copies",
+            "Hold space to copy, paste, undo, move lines…",
+            listOf(EDIT_KEYS, CLIP_COUNT) + EDIT_COMMANDS.values
+        ),
+        Section("Shortcuts", "Ctrl and shift", listOf(CTRL_HOLD, SHORTCUT_SHIFT)),
+        Section("Fn key", "Holding it for the keyboard picker", listOf(FN_LONG_PRESS, FN_LONG_PRESS_TIME)),
+        Section("Emoji", "Recent emoji", listOf(EMOJI_RECENTS))
     )
 
     val all: List<Setting> = sections.flatMap { it.items }

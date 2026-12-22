@@ -47,6 +47,9 @@ class EmojiPane(context: Context, private val listener: Listener) : LinearLayout
     private val groupsTask = FutureTask { loadGroups() }.also { Thread(it, "tecla-emoji").start() }
     private val groups: List<EmojiGroup> get() = groupsTask.get()
     private var settings = KeyboardSettings.DEFAULT
+
+    /** False in private fields, where used emoji are not added to the recent ones. */
+    var remembers = true
     private var recent: List<String> = loadRecent()
     private var selected = -1 // -1 = recent
     private var shown: List<String> = emptyList()
@@ -80,7 +83,7 @@ class EmojiPane(context: Context, private val listener: Listener) : LinearLayout
             val emoji = shown[position]
             haptic(view)
             listener.onEmoji(emoji)
-            if (settings.emojiRecentsMax > 0) {
+            if (remembers && settings.emojiRecentsMax > 0) {
                 recent = EmojiData.addRecent(recent, emoji, settings.emojiRecentsMax)
                 prefs.edit { putString(KEY_RECENT, recent.joinToString(" ")) }
             }

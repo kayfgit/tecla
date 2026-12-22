@@ -7,6 +7,26 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Pull to finish: type a few letters of a word, then swipe up on the space bar
+  to complete it. Slide sideways for other choices, or back down to cancel.
+  It takes the start of a word (keyb), some of its letters (kbrd), a word
+  without its accents or apostrophe (voce, dont) or with one slip (teh). There
+  is no suggestion bar and nothing changes unless asked.
+  - Words come from the text around the cursor, from words typed before (kept
+    only on the phone; never from password or private fields, never with
+    digits) and from starter lists for English, Spanish, French, Italian and
+    Portuguese.
+  - Settings: on/off, distance, how many choices, the space after the word,
+    learning words, starter language, and forgetting learned words.
+- Edit keys: while space is held to move the cursor, the other keys copy, cut,
+  paste, undo, redo, select all, grow the selection (word, sentence, line,
+  all), change case, jump to line or text ends, and delete, duplicate or move
+  lines. Every key can be changed in Settings, or the whole thing turned off.
+- The last 10 copied texts on the top row while space is held. Kept in memory
+  only; copies marked as sensitive are skipped, and one its app clears again
+  is forgotten. The number kept can be set, down to none.
+- Settings for holding ctrl, for shift in shortcuts, and for how strongly the
+  corner symbols stand out.
 - A settings screen (Settings button in the Tecla app, or the Fn key's
   bottom-right corner) with a setting for every feature. Changes apply to the
   keyboard straight away, and the defaults keep it working as before:
@@ -71,6 +91,12 @@ All notable changes to this project are documented here. The format follows
   Before, quick triple taps left caps lock on.
 
 ### Changed
+- The settings screen opens a page per topic instead of one long list.
+- Corner symbols are easier to read in the light and dark themes, and "esc" no
+  longer overlaps the tail of the q.
+- While space is held, tapping a letter runs its edit key; shift starts and
+  stops selecting. Turn edit keys off for the old behavior.
+- Emoji used in private fields are not added to the recent ones.
 - tecla is now licensed under the GNU GPL v3 or later (GPL-3.0-or-later), copyright Kayf.
 - Delete swipes use the corners, like the letter keys: top-left deletes a
   word back, top-right a word forward, bottom-left back to the line start

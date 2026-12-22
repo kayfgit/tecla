@@ -1,10 +1,12 @@
 package app.tecla.keyboard
 
 import android.os.Bundle
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.edit
+import androidx.core.os.bundleOf
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
@@ -12,6 +14,7 @@ import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.SeekBarPreference
 import androidx.preference.SwitchPreferenceCompat
 import app.tecla.keyboard.settings.Choice
+import app.tecla.keyboard.settings.Section
 import app.tecla.keyboard.settings.Setting
 import app.tecla.keyboard.settings.SettingsSpec
 import app.tecla.keyboard.settings.Slider
@@ -28,20 +31,50 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    /** Builds the screen from [SettingsSpec], so every setting there is shown here. */
+    /** Opens the page of one section. */
+    private fun open(section: Section) {
+        val page = SettingsFragment().apply { arguments = bundleOf(SECTION to section.title) }
+        supportFragmentManager.beginTransaction()
+            .replace(R.id.settings_container, page)
+            .addToBackStack(section.title)
+            .commit()
+    }
+
+    /**
+     * Built from [SettingsSpec], so every setting there is shown. The first page lists the sections
+     * and each one opens its own page.
+     */
     class SettingsFragment : PreferenceFragmentCompat() {
+        private val section: Section? get() = arguments?.getString(SECTION)?.let { t -> SettingsSpec.sections.first { it.title == t } }
+
+        override fun onResume() {
+            super.onResume()
+            requireActivity().findViewById<TextView>(R.id.settings_title).text = section?.title ?: getString(R.string.settings_title)
+        }
+
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-            val context = preferenceManager.context
-            val screen = preferenceManager.createPreferenceScreen(context)
-            for (section in SettingsSpec.sections) {
-                val category = PreferenceCategory(context).apply {
-                    title = section.title
-                    isIconSpaceReserved = false
-                }
-                screen.addPreference(category)
-                for (setting in section.items) category.addPreference(preferenceFor(setting))
+            val screen = preferenceManager.createPreferenceScreen(preferenceManager.context)
+            preferenceScreen = screen
+            section?.let { s ->
+                for (setting in s.items) screen.addPreference(preferenceFor(setting))
+                return
             }
-            val actions = PreferenceCategory(context).apply {
+            for (s in SettingsSpec.sections) {
+                screen.addPreference(
+                    Preference(preferenceManager.context).apply {
+                        key = s.title
+                        title = s.title
+                        summary = s.summary
+                        isIconSpaceReserved = false
+                        isPersistent = false
+                        setOnPreferenceClickListener {
+                            (requireActivity() as SettingsActivity).open(s)
+                            true
+                        }
+                    }
+                )
+            }
+            val actions = PreferenceCategory(preferenceManager.context).apply {
                 setTitle(R.string.settings_reset_section)
                 isIconSpaceReserved = false
             }
@@ -52,8 +85,13 @@ class SettingsActivity : AppCompatActivity() {
                     Toast.makeText(requireContext(), R.string.settings_cleared, Toast.LENGTH_SHORT).show()
                 }
             )
+            actions.addPreference(
+                action(R.string.settings_forget_words, R.string.settings_forget_words_summary) {
+                    WordBook.get(requireContext()).forgetAll()
+                    Toast.makeText(requireContext(), R.string.settings_words_forgotten, Toast.LENGTH_SHORT).show()
+                }
+            )
             actions.addPreference(action(R.string.settings_reset_all, R.string.settings_reset_all_summary) { confirmReset() })
-            preferenceScreen = screen
         }
 
         private fun preferenceFor(setting: Setting): Preference {
@@ -110,5 +148,9 @@ class SettingsActivity : AppCompatActivity() {
                 .setNegativeButton(android.R.string.cancel, null)
                 .show()
         }
+    }
+
+    private companion object {
+        const val SECTION = "section"
     }
 }

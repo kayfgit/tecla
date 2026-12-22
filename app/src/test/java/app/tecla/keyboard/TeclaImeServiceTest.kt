@@ -7,9 +7,12 @@ import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import androidx.preference.PreferenceManager
+import app.tecla.keyboard.model.EditCommand
 import app.tecla.keyboard.model.KeyAction
 import app.tecla.keyboard.model.KeyboardPage
 import app.tecla.keyboard.model.SpecialKey
+import app.tecla.keyboard.settings.SettingsSpec
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -132,5 +135,25 @@ class TeclaImeServiceTest {
             service.onAction(KeyAction.Fn)
             assertEquals(home, page())
         }
+    }
+
+    @Test
+    fun `shift stays out of shortcuts when that is turned off`() {
+        PreferenceManager.getDefaultSharedPreferences(service).edit().putBoolean(SettingsSpec.SHORTCUT_SHIFT.key, false).commit()
+        open(InputType.TYPE_NULL)
+        tapCtrl()
+        tapShift()
+        service.onAction(KeyAction.Text("v"))
+        assertEquals(listOf("Ctrl+${KeyEvent.KEYCODE_V}"), sent)
+    }
+
+    @Test
+    fun `undo from the edit keys never reaches a terminal`() {
+        open(InputType.TYPE_NULL)
+        service.onEditCommand(EditCommand.UNDO, false)
+        assertEquals(emptyList<String>(), sent)
+        open(InputType.TYPE_CLASS_TEXT)
+        service.onEditCommand(EditCommand.UNDO, false)
+        assertEquals(listOf("Ctrl+${KeyEvent.KEYCODE_Z}"), sent)
     }
 }

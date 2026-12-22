@@ -7,7 +7,12 @@ Keyboard and Unexpected Keyboard.
 
 - iPhone-style layout in a blackout (pure black) theme, with dark, light and
   follow-system themes.
-- Space-bar trackpad for moving the cursor and selecting text.
+- Space-bar trackpad for moving the cursor and selecting text. While you hold
+  space, the other keys turn into edit keys: copy, paste, undo, move line, your
+  last copies and more.
+- Pull to finish: type a few letters (keyb, kbrd, voce, teh) and swipe up on
+  space to get the word. No suggestion bar, and nothing changes on its own.
+- Works offline: no internet permission, and learned words stay on the phone.
 - Delete key with corner swipes: words back/forward, letters forward, line back.
 - Layouts: QWERTY, QWERTZ, AZERTY, Dvorak, Colemak, Colemak-DH and Workman.
 - Corner swipes (Unexpected Keyboard style): numbers, symbols and accent dead keys
@@ -45,6 +50,7 @@ Use `./gradlew ktlintFormat` to auto-format.
 - `settings/` – every setting with its default and limits (`SettingsSpec`), read into `KeyboardSettings` (pure Kotlin, unit-tested). The settings screen is built from this list.
 - `logic/` – shift, accents, text-deletion rules, emoji data and gesture trackers (pure Kotlin, unit-tested).
 - `ui/KeyboardView.kt` – drawing and touch handling; `ui/EmojiPane.kt` – the emoji picker.
+- `WordBook.kt` – loads and saves the words that can be finished.
 - `TeclaImeService.kt` – the input method service that talks to apps; `SettingsActivity.kt` – the settings screen.
 
 ## Emoji data
@@ -56,6 +62,14 @@ python tools/generate_emoji.py path/to/emoji-test.txt
 ```
 
 Download `emoji-test.txt` from <https://unicode.org/Public/emoji/latest/emoji-test.txt>.
+
+## Word lists
+
+`app/src/main/assets/words/` holds the starter words for finishing words, taken
+from [wordfreq](https://github.com/rspeer/wordfreq) by Robyn Speer under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). See
+[NOTICE.txt](app/src/main/assets/words/NOTICE.txt) for its sources and
+`tools/generate_words.py` for how they are made.
 
 ## License
 

@@ -35,7 +35,7 @@ data class KeyboardTheme(
             shadow = 0xFF898A8D.toInt(),
             accent = 0xFF007AFF.toInt(),
             accentText = 0xFFFFFFFF.toInt(),
-            hint = 0x66000000,
+            hint = 0x99000000.toInt(),
             accentHint = 0xCC000000.toInt()
         )
 
@@ -47,7 +47,7 @@ data class KeyboardTheme(
             shadow = 0xFF000000.toInt(),
             accent = 0xFF0A84FF.toInt(),
             accentText = 0xFFFFFFFF.toInt(),
-            hint = 0x80FFFFFF.toInt(),
+            hint = 0xB3FFFFFF.toInt(),
             accentHint = 0xE6FFFFFF.toInt()
         )
     }

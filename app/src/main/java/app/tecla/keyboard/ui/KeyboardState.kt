@@ -15,5 +15,7 @@ data class KeyboardState(
     val enterAccent: Boolean = false,
     val pendingAccent: Accent? = null,
     val ctrl: Boolean = false,
-    val alt: Boolean = false
+    val alt: Boolean = false,
+    /** Recent copies, newest first, shown on the edit keys that paste them. */
+    val clips: List<String> = emptyList()
 )

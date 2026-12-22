@@ -1,5 +1,7 @@
 package app.tecla.keyboard
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Configuration
@@ -13,19 +15,27 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.preference.PreferenceManager
 import app.tecla.keyboard.logic.Accents
+import app.tecla.keyboard.logic.ClipHistory
 import app.tecla.keyboard.logic.DeleteOp
+import app.tecla.keyboard.logic.EditorText
+import app.tecla.keyboard.logic.LineEdits
 import app.tecla.keyboard.logic.ModifierLatch
+import app.tecla.keyboard.logic.Pull
 import app.tecla.keyboard.logic.ShiftController
+import app.tecla.keyboard.logic.TextChange
 import app.tecla.keyboard.logic.TextEdits
+import app.tecla.keyboard.logic.WordMemory
 import app.tecla.keyboard.logic.enterKeyStyle
 import app.tecla.keyboard.logic.navBarSpace
 import app.tecla.keyboard.model.Accent
+import app.tecla.keyboard.model.EditCommand
 import app.tecla.keyboard.model.KeyAction
 import app.tecla.keyboard.model.KeyboardPage
 import app.tecla.keyboard.model.Layouts
@@ -59,6 +69,13 @@ class TeclaImeService :
     private var alt = false
     private lateinit var prefs: SharedPreferences
     private var settings = KeyboardSettings.DEFAULT
+    private val words by lazy { WordBook.get(this) }
+    private val clips = ClipHistory(KeyboardSettings.DEFAULT.clipCount)
+    private val clipboard by lazy { getSystemService(ClipboardManager::class.java) }
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { rememberClip() }
+
+    /** Whether the last thing typed was the space added after a finished word, which punctuation removes. */
+    private var autoSpaced = false
 
     // Kept in a field: SharedPreferences only holds listeners weakly.
     private val settingsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> loadSettings() }
@@ -68,10 +85,14 @@ class TeclaImeService :
         prefs = PreferenceManager.getDefaultSharedPreferences(this)
         prefs.registerOnSharedPreferenceChangeListener(settingsListener)
         loadSettings()
+        clipboard?.addPrimaryClipChangedListener(clipListener)
+        rememberClip()
     }
 
     override fun onDestroy() {
         prefs.unregisterOnSharedPreferenceChangeListener(settingsListener)
+        clipboard?.removePrimaryClipChangedListener(clipListener)
+        words.save()
         super.onDestroy()
     }
 
@@ -79,6 +100,9 @@ class TeclaImeService :
     private fun loadSettings() {
         settings = KeyboardSettings.read(MapSource(prefs.all))
         shift.autoCapsTapTurnsOff = settings.autoCapsTapTurnsOff
+        ctrl.holdWorks = settings.ctrlHold
+        clips.max = settings.clipCount
+        words.setStarter(if (settings.pull) settings.starterWords else "none")
         keyboardView?.setSettings(settings)
         emojiPane?.setSettings(settings)
         updatePaneSize()
@@ -159,6 +183,8 @@ class TeclaImeService :
             alt = false
             showEmoji(false)
         }
+        autoSpaced = false
+        emojiPane?.remembers = !isPrivateField(info)
         selStart = info.initialSelStart
         selEnd = info.initialSelEnd
         // Ask for fresh insets each time the keyboard opens, so a stale navigation bar size never sticks.
@@ -171,6 +197,7 @@ class TeclaImeService :
     override fun onFinishInputView(finishingInput: Boolean) {
         keyboardView?.cancelAll()
         emojiPane?.stopRepeats()
+        words.save()
         super.onFinishInputView(finishingInput)
     }
 
@@ -242,7 +269,8 @@ class TeclaImeService :
                 enterAccent = accent,
                 pendingAccent = pendingAccent,
                 ctrl = ctrl.isOn,
-                alt = alt
+                alt = alt,
+                clips = clips.items
             )
         )
     }
@@ -273,6 +301,23 @@ class TeclaImeService :
         }
     }
 
+    private fun isPasswordField(info: EditorInfo?): Boolean {
+        val type = info?.inputType ?: return false
+        val variation = type and InputType.TYPE_MASK_VARIATION
+        return when (type and InputType.TYPE_MASK_CLASS) {
+            InputType.TYPE_CLASS_TEXT ->
+                variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                    variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                    variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+            InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            else -> false
+        }
+    }
+
+    /** Fields whose contents must leave no trace: passwords, and private browsing or chats. */
+    private fun isPrivateField(info: EditorInfo?): Boolean =
+        isPasswordField(info) || (info != null && info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
+
     private fun refreshAutoCaps() {
         val info = currentInputEditorInfo
         val ic = currentInputConnection
@@ -282,6 +327,7 @@ class TeclaImeService :
 
     /** A key other than a letter was used; see [ShiftController.onOtherKey]. */
     private fun otherKeyUsed() {
+        autoSpaced = false
         shift.onOtherKey()
         render()
     }
@@ -317,7 +363,7 @@ class TeclaImeService :
         if (ctrl.consume()) meta = meta or CTRL_META
         if (alt) meta = meta or KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
         alt = false
-        if (meta != 0 && shift.appliesToShortcut) meta = meta or SHIFT_META
+        if (meta != 0 && settings.shortcutShift && shift.appliesToShortcut) meta = meta or SHIFT_META
         return meta
     }
 
@@ -363,7 +409,7 @@ class TeclaImeService :
     private fun pressSpecial(key: SpecialKey) {
         var meta = consumeModifiers()
         // Keys that repeat (arrows) need shift held: a tapped one would only cover the first repeat.
-        if (if (key.repeats) shift.isHeld else shift.appliesToShortcut) meta = meta or SHIFT_META
+        if (settings.shortcutShift && if (key.repeats) shift.isHeld else shift.appliesToShortcut) meta = meta or SHIFT_META
         sendShortcut(keyCodeFor(key), meta)
         otherKeyUsed()
     }
@@ -394,8 +440,12 @@ class TeclaImeService :
             sendShortcut(key.code, meta or key.meta)
         } else {
             pendingAccent?.let { out = Accents.compose(it, out) }
+            if (!out[0].isLetterOrDigit() && out[0] !in WORD_JOINERS) learnFinishedWord(ic)
+            val joinsWord = autoSpaced && out in CLOSING_PUNCTUATION && ic.getTextBeforeCursor(1, 0)?.toString() == " "
+            if (joinsWord) ic.deleteSurroundingText(1, 0)
             ic.commitText(out, 1)
         }
+        autoSpaced = false
         pendingAccent = null
         shift.onCharacterTyped()
     }
@@ -407,7 +457,10 @@ class TeclaImeService :
         when {
             accent != null -> ic.commitText(accent.spacing, 1)
             meta != 0 -> sendShortcut(KeyEvent.KEYCODE_SPACE, meta)
-            else -> ic.commitText(" ", 1)
+            else -> {
+                learnFinishedWord(ic)
+                ic.commitText(" ", 1)
+            }
         }
         pendingAccent = null
         otherKeyUsed()
@@ -418,6 +471,7 @@ class TeclaImeService :
         val info = currentInputEditorInfo
         pendingAccent = null
         val meta = consumeModifiers()
+        learnFinishedWord(ic)
         otherKeyUsed()
         if (meta != 0) {
             sendShortcut(KeyEvent.KEYCODE_ENTER, meta)
@@ -528,6 +582,134 @@ class TeclaImeService :
         if (selecting) sendKeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0)
     }
 
+    // ---------------------------------------------------------------- finishing words
+
+    /** Remembers the word before the cursor when a space, punctuation or return ends it. */
+    private fun learnFinishedWord(ic: InputConnection) {
+        if (!settings.learnWords || !settings.pull) return
+        val info = currentInputEditorInfo
+        if (!isProseField(info) || isPrivateField(info)) return
+        if (info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0) return
+        val before = ic.getTextBeforeCursor(WORD_CHARS, 0) ?: return
+        WordMemory.finishedWord(before)?.let { words.learn(it) }
+    }
+
+    override fun onPull(): List<String> {
+        val info = currentInputEditorInfo
+        if (!isTextField(info) || isPasswordField(info)) return emptyList()
+        val (t, _) = editorText() ?: return emptyList()
+        if (t.hasSelection) return emptyList()
+        val typed = t.text.substring(TextEdits.wordAround(t.text, t.start))
+        if (typed.isEmpty()) return emptyList()
+        val from = maxOf(0, t.start - CONTEXT_CHARS)
+        val near = t.text.substring(from, minOf(t.text.length, t.start + CONTEXT_CHARS))
+        return Pull.candidates(typed, Pull.nearbyWords(near, t.start - from), words.learned, words.lexicon, settings.pullChoices)
+    }
+
+    override fun onPullPicked(word: String) {
+        pendingAccent = null
+        val space = settings.pullSpace
+        change { t ->
+            val range = TextEdits.wordAround(t.text, t.start)
+            val spaceFollows = t.text.getOrNull(range.last + 1)?.isWhitespace() == true
+            val out = if (space && !spaceFollows) "$word " else word
+            val cursor = range.first + out.length
+            TextChange(range.first, range.last + 1, out, cursor, cursor)
+        }
+        val info = currentInputEditorInfo
+        // Choosing a word says it is a real one, so it is known right away.
+        if (settings.learnWords && isProseField(info) && !isPrivateField(info) && word.any { it.isLowerCase() }) {
+            words.learn(word, WordMemory.MIN_COUNT)
+        }
+        otherKeyUsed()
+        autoSpaced = space
+    }
+
+    // ---------------------------------------------------------------- edit keys
+
+    /** The text around the cursor, with where it starts in the field; null if the app does not share it. */
+    private fun editorText(): Pair<EditorText, Int>? {
+        val ic = currentInputConnection ?: return null
+        val extracted = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return null
+        val text = extracted.text?.toString() ?: return null
+        val start = minOf(extracted.selectionStart, extracted.selectionEnd)
+        val end = maxOf(extracted.selectionStart, extracted.selectionEnd)
+        if (start < 0 || end > text.length) return null
+        return EditorText(text, start, end) to extracted.startOffset
+    }
+
+    /** Makes one edit to the text in a single step, so the app can undo it as one. */
+    private fun change(edit: (EditorText) -> TextChange?) {
+        val ic = currentInputConnection ?: return
+        val (t, offset) = editorText() ?: return
+        val c = edit(t) ?: return
+        ic.beginBatchEdit()
+        ic.finishComposingText()
+        ic.setSelection(offset + c.from, offset + c.to)
+        ic.commitText(c.replacement, 1)
+        ic.setSelection(offset + c.selStart, offset + c.selEnd)
+        ic.endBatchEdit()
+    }
+
+    override fun onEditCommand(command: EditCommand, selecting: Boolean) {
+        val ic = currentInputConnection ?: return
+        otherKeyUsed()
+        val move = if (selecting) SHIFT_META else 0
+        when (command) {
+            EditCommand.SELECT_ALL -> ic.performContextMenuAction(android.R.id.selectAll)
+            EditCommand.GROW -> editorText()?.let { (t, offset) ->
+                LineEdits.grow(t)?.let { ic.setSelection(offset + it.first, offset + it.last + 1) }
+            }
+            EditCommand.COPY -> if (!copyLine()) ic.performContextMenuAction(android.R.id.copy)
+            EditCommand.CUT -> if (copyLine()) change(LineEdits::deleteLine) else ic.performContextMenuAction(android.R.id.cut)
+            EditCommand.PASTE -> ic.performContextMenuAction(android.R.id.paste)
+            EditCommand.PASTE_PLAIN -> ic.performContextMenuAction(android.R.id.pasteAsPlainText)
+            // Terminals would take Ctrl+Z as "suspend the program".
+            EditCommand.UNDO -> if (isEditor()) sendShortcut(KeyEvent.KEYCODE_Z, CTRL_META)
+            EditCommand.REDO -> if (isEditor()) sendShortcut(KeyEvent.KEYCODE_Z, CTRL_META or SHIFT_META)
+            EditCommand.CASE -> change(LineEdits::cycleCase)
+            EditCommand.DELETE_LINE -> change(LineEdits::deleteLine)
+            EditCommand.DUPLICATE_LINE -> change(LineEdits::duplicateLine)
+            EditCommand.LINE_UP -> change(LineEdits::moveUp)
+            EditCommand.LINE_DOWN -> change(LineEdits::moveDown)
+            EditCommand.NEW_LINE_BELOW -> change(LineEdits::newLineBelow)
+            EditCommand.WORD_LEFT -> sendShortcut(KeyEvent.KEYCODE_DPAD_LEFT, CTRL_META or move)
+            EditCommand.WORD_RIGHT -> sendShortcut(KeyEvent.KEYCODE_DPAD_RIGHT, CTRL_META or move)
+            EditCommand.LINE_START -> sendShortcut(KeyEvent.KEYCODE_MOVE_HOME, move)
+            EditCommand.LINE_END -> sendShortcut(KeyEvent.KEYCODE_MOVE_END, move)
+            EditCommand.TEXT_START -> sendShortcut(KeyEvent.KEYCODE_MOVE_HOME, CTRL_META or move)
+            EditCommand.TEXT_END -> sendShortcut(KeyEvent.KEYCODE_MOVE_END, CTRL_META or move)
+            EditCommand.NONE, EditCommand.SELECT -> Unit
+            else -> command.clipIndex?.let { clips.items.getOrNull(it) }?.let { ic.commitText(it, 1) }
+        }
+    }
+
+    private fun isEditor() = (currentInputEditorInfo?.inputType ?: InputType.TYPE_NULL) != InputType.TYPE_NULL
+
+    /** With nothing selected, copies the whole line. Returns whether it did. Never reads password fields. */
+    private fun copyLine(): Boolean {
+        if (isPasswordField(currentInputEditorInfo)) return false
+        val (t, _) = editorText() ?: return false
+        val line = LineEdits.lines(t)
+        if (t.hasSelection || line.isEmpty()) return false
+        clipboard?.setPrimaryClip(ClipData.newPlainText(null, t.text.substring(line))) ?: return false
+        return true
+    }
+
+    /** Keeps the text that was just copied, unless its app marked it as sensitive (password managers do). */
+    private fun rememberClip() {
+        if (settings.clipCount == 0) return
+        val clip = clipboard?.primaryClip
+        val text = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).text?.toString() else null
+        when {
+            // Cleared: password managers and one-time codes take their copy back like this.
+            clip == null || text?.isEmpty() == true -> clips.dropLatest()
+            clip.description?.extras?.getBoolean(SENSITIVE_CLIP) == true -> return
+            text != null -> clips.add(text)
+        }
+        render()
+    }
+
     // ---------------------------------------------------------------- emoji pane
 
     override fun onEmoji(emoji: String) {
@@ -546,6 +728,14 @@ class TeclaImeService :
 
     private companion object {
         const val CONTEXT_CHARS = 2000
+        const val WORD_CHARS = 64
+
+        /** Typed right after a finished word, these take back the space that was added. */
+        const val CLOSING_PUNCTUATION = ".,;:!?)]}…"
+        const val WORD_JOINERS = "'’_"
+
+        /** ClipDescription.EXTRA_IS_SENSITIVE, which older Android versions do not have as a constant. */
+        const val SENSITIVE_CLIP = "android.content.extra.IS_SENSITIVE"
         const val CTRL_META = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
         const val SHIFT_META = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
     }

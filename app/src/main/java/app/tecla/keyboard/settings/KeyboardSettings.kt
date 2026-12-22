@@ -1,6 +1,7 @@
 package app.tecla.keyboard.settings
 
 import app.tecla.keyboard.logic.RepeatTiming
+import app.tecla.keyboard.model.EditCommand
 import app.tecla.keyboard.model.LetterLayout
 
 enum class ThemeChoice { BLACKOUT, DARK, LIGHT, SYSTEM }
@@ -16,6 +17,7 @@ data class KeyboardSettings(
     val labelScale: Float,
     val keyPreview: Boolean,
     val cornerHints: Boolean,
+    val hintStrength: Int,
     val enterLabels: Boolean,
     val letterLayout: LetterLayout,
     val haptics: Boolean,
@@ -38,6 +40,18 @@ data class KeyboardSettings(
     val cursorStepXDp: Float,
     val cursorStepYDp: Float,
     val twoFingerSelect: Boolean,
+    val pull: Boolean,
+    val pullDp: Int,
+    val pullChoices: Int,
+    val pullSpace: Boolean,
+    val learnWords: Boolean,
+    val starterWords: String,
+    val editKeys: Boolean,
+    val clipCount: Int,
+    /** What each spot does while space is held, by the letter QWERTY has there. */
+    val editCommands: Map<Char, EditCommand>,
+    val ctrlHold: Boolean,
+    val shortcutShift: Boolean,
     val fnLongPress: Boolean,
     val fnLongPressMs: Long,
     val emojiRecentsMax: Int
@@ -51,6 +65,7 @@ data class KeyboardSettings(
                 labelScale = LABEL_SIZE.read(source) / 100f,
                 keyPreview = KEY_PREVIEW.read(source),
                 cornerHints = CORNER_HINTS.read(source),
+                hintStrength = HINT_STRENGTH.read(source),
                 enterLabels = ENTER_LABELS.read(source),
                 letterLayout = LetterLayout.fromName(LETTER_LAYOUT.read(source)),
                 haptics = HAPTICS.read(source),
@@ -80,6 +95,17 @@ data class KeyboardSettings(
                 cursorStepXDp = CURSOR_STEP_X.read(source).toFloat(),
                 cursorStepYDp = CURSOR_STEP_Y.read(source).toFloat(),
                 twoFingerSelect = TWO_FINGER_SELECT.read(source),
+                pull = PULL.read(source),
+                pullDp = PULL_DISTANCE.read(source),
+                pullChoices = PULL_CHOICES.read(source),
+                pullSpace = PULL_SPACE.read(source),
+                learnWords = LEARN_WORDS.read(source),
+                starterWords = STARTER_WORDS.read(source),
+                editKeys = EDIT_KEYS.read(source),
+                clipCount = CLIP_COUNT.read(source),
+                editCommands = EDIT_COMMANDS.mapValues { (_, setting) -> EditCommand.valueOf(setting.read(source)) },
+                ctrlHold = CTRL_HOLD.read(source),
+                shortcutShift = SHORTCUT_SHIFT.read(source),
                 fnLongPress = FN_LONG_PRESS.read(source),
                 fnLongPressMs = FN_LONG_PRESS_TIME.read(source).toLong(),
                 emojiRecentsMax = EMOJI_RECENTS.read(source)

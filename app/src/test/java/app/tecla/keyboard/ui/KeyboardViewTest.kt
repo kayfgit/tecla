@@ -1,13 +1,17 @@
 package app.tecla.keyboard.ui
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import app.tecla.keyboard.logic.DeleteOp
+import app.tecla.keyboard.model.EditCommand
 import app.tecla.keyboard.model.KeyAction
 import app.tecla.keyboard.model.KeyboardGeometry
 import app.tecla.keyboard.model.Layouts
+import app.tecla.keyboard.settings.KeyboardSettings
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
@@ -41,7 +45,15 @@ class KeyboardViewTest {
         }
         override fun onShowKeyboardPicker() = Unit
         override fun onCursorMove(dx: Int, dy: Int, selecting: Boolean) = Unit
+        override fun onEditCommand(command: EditCommand, selecting: Boolean) {
+            events += command.name + if (selecting) " selecting" else ""
+        }
+        override fun onPull() = pullWords
+        override fun onPullPicked(word: String) {
+            events += "picked $word"
+        }
     }
+    private var pullWords = listOf("best", "right", "left")
     private lateinit var view: KeyboardView
     private lateinit var geometry: KeyboardGeometry
     private val fingers = sortedMapOf<Int, Pair<Float, Float>>()
@@ -149,5 +161,98 @@ class KeyboardViewTest {
         up(1)
         up(0)
         assertEquals(listOf("Ctrl down", "Ctrl off", "HOME", "t"), events)
+    }
+
+    private fun key(c: Char) = KeyAction.Text(c.toString())
+
+    private fun pull(sideways: Float = 0f, back: Float = 0f): List<String> {
+        events.clear()
+        down(0, KeyAction.Space)
+        swipe(0, 0f, -12f)
+        swipe(0, 0f, -18f)
+        if (sideways != 0f) swipe(0, sideways, 0f)
+        if (back != 0f) swipe(0, 0f, back)
+        up(0)
+        return events.toList()
+    }
+
+    @Test
+    fun `pulling up on space picks a word`() {
+        assertEquals(listOf("picked best"), pull())
+        assertEquals(listOf("picked right"), pull(sideways = 50f))
+        assertEquals(listOf("picked left"), pull(sideways = -50f))
+    }
+
+    @Test
+    fun `sliding back down or having no words types nothing`() {
+        assertEquals(emptyList<String>(), pull(back = 30f))
+        pullWords = emptyList()
+        assertEquals(emptyList<String>(), pull())
+    }
+
+    @Test
+    fun `a pull is finished before the next key is typed`() {
+        down(0, KeyAction.Space)
+        swipe(0, 0f, -30f)
+        down(1, t)
+        up(1)
+        up(0)
+        assertEquals(listOf("picked best", "t"), events)
+    }
+
+    @Test
+    fun `a pull that drifts sideways like a thumb does is still a pull`() {
+        down(0, KeyAction.Space)
+        swipe(0, 16f, -40f)
+        up(0)
+        assertEquals(listOf("picked best"), events)
+    }
+
+    @Test
+    fun `a small slip upwards is still a space`() {
+        down(0, KeyAction.Space)
+        swipe(0, 0f, -12f)
+        up(0)
+        assertEquals(listOf("Space"), events)
+    }
+
+    @Test
+    fun `keys become edit keys while space moves the cursor`() {
+        down(0, KeyAction.Space)
+        swipe(0, 20f, 0f)
+        for (k in listOf(key('s'), key('c'), KeyAction.Shift, key('l'), KeyAction.Delete)) {
+            down(1, k)
+            up(1)
+        }
+        up(0)
+        down(0, key('c'))
+        up(0)
+        assertEquals(listOf("GROW", "COPY selecting", "LINE_END selecting", "Delete", "c"), events)
+    }
+
+    @Test
+    fun `with edit keys off, any second finger selects`() {
+        view.setSettings(KeyboardSettings.DEFAULT.copy(editKeys = false))
+        down(0, KeyAction.Space)
+        swipe(0, 20f, 0f)
+        down(1, key('c'))
+        up(1)
+        up(0)
+        assertEquals(emptyList<String>(), events)
+    }
+
+    @Test
+    fun `everything draws`() {
+        view.setState(KeyboardState(clips = listOf("https://example.com/a/long/address", "short", " ")))
+        val canvas = Canvas(Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888))
+        view.draw(canvas)
+        down(0, KeyAction.Space)
+        swipe(0, 0f, -30f)
+        view.draw(canvas)
+        up(0)
+        down(0, KeyAction.Space)
+        swipe(0, 20f, 0f)
+        down(1, key('z'))
+        view.draw(canvas)
     }
 }
