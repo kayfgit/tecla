@@ -499,15 +499,16 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             }
             return
         }
-        // Fast two-thumb typing: commit any key still held before handling the new one,
-        // and stop a key that is repeating.
-        for (p in pointers.values) {
-            if (p.key.key.style != KeyStyle.CHARACTER) continue
-            if (p.mode == Mode.PRESS) fire(p)
-            if (p.mode == Mode.PRESS || p.mode == Mode.KEY_REPEAT) {
-                cancelPending(p)
-                p.mode = Mode.DONE
-            }
+        // Fast two-thumb typing: commit any key still held before handling the new one, so keys come out
+        // in the order they were pressed, and stop a key that is repeating. (Copied, as firing a key can
+        // cancel every touch.)
+        for (p in pointers.values.toList()) {
+            val repeating = p.mode == Mode.KEY_REPEAT && p.key.key.style == KeyStyle.CHARACTER
+            val waiting = p.mode == Mode.PRESS && commitsOnNextKey(p.key.key)
+            if (!repeating && !waiting) continue
+            cancelPending(p)
+            p.mode = Mode.DONE
+            if (waiting) fire(p)
         }
         val pk = geometry().keyAt(x, y) ?: return
         val p = Pointer(id, pk, x, y)
@@ -535,6 +536,12 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             }
             else -> scheduleKeyRepeat(p)
         }
+    }
+
+    /** Keys that type or do something in the text; not shift, ctrl or Fn, which change what other keys do. */
+    private fun commitsOnNextKey(key: Key) = when (key.action) {
+        KeyAction.Space, KeyAction.Enter, KeyAction.Delete, is KeyAction.Special -> true
+        else -> key.style == KeyStyle.CHARACTER
     }
 
     private fun pointerMove(id: Int, x: Float, y: Float) {

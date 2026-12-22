@@ -1,0 +1,120 @@
+package app.tecla.keyboard.ui
+
+import android.app.Activity
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import app.tecla.keyboard.logic.DeleteOp
+import app.tecla.keyboard.model.KeyAction
+import app.tecla.keyboard.model.KeyboardGeometry
+import app.tecla.keyboard.model.Layouts
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+
+/** Touches on the real keyboard view, and the order of the events they produce. */
+@RunWith(RobolectricTestRunner::class)
+class KeyboardViewTest {
+    private val events = mutableListOf<String>()
+    private val listener = object : KeyboardView.Listener {
+        override fun onAction(action: KeyAction) {
+            events += when (action) {
+                is KeyAction.Text -> action.text
+                is KeyAction.Special -> action.key.name
+                else -> action.toString()
+            }
+        }
+
+        override fun onShiftDown() = Unit
+        override fun onShiftUp() = Unit
+        override fun onDelete(op: DeleteOp, count: Int) {
+            events += "Delete"
+        }
+        override fun onShowKeyboardPicker() = Unit
+        override fun onCursorMove(dx: Int, dy: Int, selecting: Boolean) = Unit
+    }
+    private lateinit var view: KeyboardView
+    private lateinit var geometry: KeyboardGeometry
+    private val fingers = sortedMapOf<Int, Pair<Float, Float>>()
+    private var density = 1f
+
+    @Before
+    fun setUp() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        density = activity.resources.displayMetrics.density
+        view = KeyboardView(activity, listener)
+        activity.setContentView(view)
+        val width = (411 * density).toInt()
+        view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), 0)
+        view.layout(0, 0, width, view.measuredHeight)
+        geometry = KeyboardGeometry(Layouts.letters, width.toFloat(), view.keysTop + 8 * density, 3 * density, 54 * density)
+    }
+
+    private fun send(action: Int, finger: Int) {
+        val ids = fingers.keys.toList()
+        val index = ids.indexOf(finger)
+        val masked = when {
+            ids.size == 1 && action == MotionEvent.ACTION_POINTER_DOWN -> MotionEvent.ACTION_DOWN
+            ids.size == 1 && action == MotionEvent.ACTION_POINTER_UP -> MotionEvent.ACTION_UP
+            action == MotionEvent.ACTION_MOVE -> action
+            else -> action or (index shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+        }
+        val props = ids.map { MotionEvent.PointerProperties().apply { id = it } }.toTypedArray()
+        val coords = ids.map { i ->
+            MotionEvent.PointerCoords().apply {
+                x = fingers.getValue(i).first
+                y = fingers.getValue(i).second
+            }
+        }.toTypedArray()
+        val now = SystemClock.uptimeMillis()
+        val event = MotionEvent.obtain(now, now, masked, ids.size, props, coords, 0, 0, 1f, 1f, 0, 0, 0, 0)
+        view.dispatchTouchEvent(event)
+        event.recycle()
+    }
+
+    private fun down(finger: Int, key: KeyAction) {
+        val cell = geometry.keys.first { it.key.action == key }.cell
+        fingers[finger] = cell.centerX to cell.centerY
+        send(MotionEvent.ACTION_POINTER_DOWN, finger)
+    }
+
+    private fun swipe(finger: Int, dxDp: Float, dyDp: Float) {
+        val (x, y) = fingers.getValue(finger)
+        fingers[finger] = x + dxDp * density to y + dyDp * density
+        send(MotionEvent.ACTION_MOVE, finger)
+    }
+
+    private fun up(finger: Int) {
+        send(MotionEvent.ACTION_POINTER_UP, finger)
+        fingers.remove(finger)
+    }
+
+    /** Presses [first], then [second] before letting go, and lifts the second finger first. */
+    private fun overlap(first: KeyAction, second: KeyAction): List<String> {
+        events.clear()
+        down(0, first)
+        down(1, second)
+        up(1)
+        up(0)
+        return events.toList()
+    }
+
+    private val t = KeyAction.Text("t")
+    private val h = KeyAction.Text("h")
+
+    @Test
+    fun `overlapping letters keep the order they were pressed in`() {
+        assertEquals(listOf("t", "h"), overlap(t, h))
+    }
+
+    @Test
+    fun `space, return and delete keep their place when the next key overlaps them`() {
+        assertEquals(listOf("Space", "t"), overlap(KeyAction.Space, t))
+        assertEquals(listOf("Enter", "t"), overlap(KeyAction.Enter, t))
+        assertEquals(listOf("Delete", "t"), overlap(KeyAction.Delete, t))
+        assertEquals(listOf("t", "Space"), overlap(t, KeyAction.Space))
+    }
+}
