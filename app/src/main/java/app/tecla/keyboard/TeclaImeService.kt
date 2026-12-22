@@ -48,6 +48,9 @@ class TeclaImeService :
     private var navFiller: View? = null
     private val shift = ShiftController()
     private var page = KeyboardPage.LETTERS
+
+    /** The page this field opened with, which Fn goes back to. */
+    private var fieldPage = KeyboardPage.LETTERS
     private var selStart = 0
     private var selEnd = 0
     private var pendingAccent: Accent? = null
@@ -142,11 +145,12 @@ class TeclaImeService :
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        page = when (info.inputType and InputType.TYPE_MASK_CLASS) {
+        fieldPage = when (info.inputType and InputType.TYPE_MASK_CLASS) {
             InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE, InputType.TYPE_CLASS_DATETIME ->
                 if (settings.numbersPage) KeyboardPage.NUMBERS else KeyboardPage.LETTERS
             else -> KeyboardPage.LETTERS
         }
+        page = fieldPage
         if (!restarting) {
             shift.reset()
             pendingAccent = null
@@ -333,7 +337,7 @@ class TeclaImeService :
             KeyAction.Enter -> enter()
             KeyAction.Ctrl -> ctrl = !ctrl
             KeyAction.Alt -> alt = !alt
-            KeyAction.Fn -> page = if (page == KeyboardPage.FN) KeyboardPage.LETTERS else KeyboardPage.FN
+            KeyAction.Fn -> page = if (page == KeyboardPage.FN) fieldPage else KeyboardPage.FN
             KeyAction.Emoji -> showEmoji(true)
             KeyAction.Settings -> openSettings()
             KeyAction.SwitchKeyboard -> showPicker()
