@@ -50,11 +50,27 @@ class ShiftController {
         }
     }
 
-    /** Applies the editor's auto-capitalization hint unless the user is controlling shift. */
+    /**
+     * Something other than a letter was typed or done (space, delete, a cursor move...): uses up a
+     * shift the user tapped, but leaves auto-capitalization to [applyAutoCaps].
+     */
+    fun onOtherKey() {
+        if (held) {
+            typedWhileHeld = true
+        } else if (mode == ShiftMode.ONCE && !autoCapped) {
+            mode = ShiftMode.OFF
+        }
+    }
+
+    /**
+     * Applies the editor's auto-capitalization hint unless the user is controlling shift. The hint can
+     * arrive late, after the user has already tapped shift for the next letter, so it only turns off a
+     * shift it turned on itself.
+     */
     fun applyAutoCaps(capitalize: Boolean) {
         if (held || mode == ShiftMode.LOCKED) return
         if (!capitalize) {
-            mode = ShiftMode.OFF
+            if (autoCapped) mode = ShiftMode.OFF
             autoCapped = false
         } else if (mode == ShiftMode.OFF) {
             mode = ShiftMode.ONCE

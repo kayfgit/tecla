@@ -112,4 +112,24 @@ class ShiftControllerTest {
         tap()
         assertEquals(ShiftMode.LOCKED, shift.mode)
     }
+
+    @Test
+    fun `other keys use up a tapped shift but not auto-capitalization`() {
+        tap()
+        shift.onOtherKey()
+        assertEquals(ShiftMode.OFF, shift.mode)
+        shift.applyAutoCaps(true)
+        shift.onOtherKey()
+        assertEquals(ShiftMode.ONCE, shift.mode)
+    }
+
+    @Test
+    fun `a late cursor update does not cancel a shift the user tapped`() {
+        shift.onCharacterTyped()
+        tap()
+        shift.applyAutoCaps(false)
+        assertEquals(ShiftMode.ONCE, shift.mode)
+        shift.onCharacterTyped()
+        assertEquals(ShiftMode.OFF, shift.mode)
+    }
 }

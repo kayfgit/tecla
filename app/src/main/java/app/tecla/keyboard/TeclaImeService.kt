@@ -275,6 +275,12 @@ class TeclaImeService :
         shift.applyAutoCaps(caps)
     }
 
+    /** A key other than a letter was used; see [ShiftController.onOtherKey]. */
+    private fun otherKeyUsed() {
+        shift.onOtherKey()
+        render()
+    }
+
     // ---------------------------------------------------------------- key events
 
     private fun sendKeyEvent(action: Int, code: Int, meta: Int) {
@@ -378,6 +384,7 @@ class TeclaImeService :
             else -> ic.commitText(" ", 1)
         }
         pendingAccent = null
+        otherKeyUsed()
     }
 
     private fun enter() {
@@ -385,6 +392,7 @@ class TeclaImeService :
         val info = currentInputEditorInfo
         pendingAccent = null
         val meta = consumeModifiers()
+        otherKeyUsed()
         if (meta != 0) {
             sendKey(KeyEvent.KEYCODE_ENTER, meta)
             return
@@ -417,11 +425,11 @@ class TeclaImeService :
             render()
             return
         }
+        val meta = if (op == DeleteOp.CHAR_BACK) consumeModifiers() else 0
+        otherKeyUsed()
         when (op) {
             DeleteOp.CHAR_BACK -> {
-                val meta = consumeModifiers()
                 repeat(count) { sendKey(KeyEvent.KEYCODE_DEL, meta) }
-                render()
                 return
             }
             DeleteOp.CHAR_FORWARD -> {
@@ -472,6 +480,7 @@ class TeclaImeService :
     }
 
     override fun onCursorMove(dx: Int, dy: Int, selecting: Boolean) {
+        otherKeyUsed()
         val meta = if (selecting) SHIFT_META else 0
         val h = if (dx < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
         val v = if (dy < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
@@ -487,6 +496,7 @@ class TeclaImeService :
 
     override fun onEmoji(emoji: String) {
         currentInputConnection?.commitText(emoji, 1)
+        otherKeyUsed()
     }
 
     override fun onEmojiDelete() {
