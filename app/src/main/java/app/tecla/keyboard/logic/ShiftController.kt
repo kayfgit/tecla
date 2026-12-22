@@ -24,6 +24,15 @@ class ShiftController {
 
     val isUpperCase: Boolean get() = held || mode != ShiftMode.OFF
 
+    /** Whether shift is physically held down. */
+    val isHeld: Boolean get() = held
+
+    /**
+     * Whether shift is part of a shortcut such as Ctrl+Shift+V: only if the user is holding it or
+     * tapped it for the next key, not for caps lock (as on a computer) or auto-capitalization.
+     */
+    val appliesToShortcut: Boolean get() = held || (mode == ShiftMode.ONCE && !autoCapped)
+
     fun onPress() {
         mode = when (mode) {
             ShiftMode.OFF -> ShiftMode.ONCE

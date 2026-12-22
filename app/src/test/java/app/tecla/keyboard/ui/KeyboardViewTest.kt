@@ -30,6 +30,12 @@ class KeyboardViewTest {
 
         override fun onShiftDown() = Unit
         override fun onShiftUp() = Unit
+        override fun onCtrlDown() {
+            events += "Ctrl down"
+        }
+        override fun onCtrlUp(tapped: Boolean) {
+            events += if (tapped) "Ctrl up" else "Ctrl off"
+        }
         override fun onDelete(op: DeleteOp, count: Int) {
             events += "Delete"
         }
@@ -116,5 +122,32 @@ class KeyboardViewTest {
         assertEquals(listOf("Enter", "t"), overlap(KeyAction.Enter, t))
         assertEquals(listOf("Delete", "t"), overlap(KeyAction.Delete, t))
         assertEquals(listOf("t", "Space"), overlap(t, KeyAction.Space))
+    }
+
+    @Test
+    fun `ctrl is held down around the keys pressed with it`() {
+        down(0, KeyAction.Ctrl)
+        for (key in listOf(t, h)) {
+            down(1, key)
+            up(1)
+        }
+        swipe(0, -30f, -30f) // a finger drifting while it holds ctrl is not a swipe to Home
+        up(0)
+        assertEquals(listOf("Ctrl down", "t", "h", "Ctrl up"), events)
+    }
+
+    @Test
+    fun `swiping ctrl to a corner uses the corner without ctrl`() {
+        down(0, KeyAction.Ctrl)
+        swipe(0, -30f, -30f)
+        up(0)
+        assertEquals(listOf("Ctrl down", "Ctrl off", "HOME"), events)
+        events.clear()
+        down(0, KeyAction.Ctrl)
+        swipe(0, -30f, -30f)
+        down(1, t)
+        up(1)
+        up(0)
+        assertEquals(listOf("Ctrl down", "Ctrl off", "HOME", "t"), events)
     }
 }

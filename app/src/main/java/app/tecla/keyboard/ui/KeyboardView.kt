@@ -49,6 +49,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         fun onAction(action: KeyAction)
         fun onShiftDown()
         fun onShiftUp()
+        fun onCtrlDown()
+
+        /** Ctrl was let go; [tapped] is false if the touch was a corner swipe or was cancelled. */
+        fun onCtrlUp(tapped: Boolean)
         fun onDelete(op: DeleteOp, count: Int)
         fun onShowKeyboardPicker()
         fun onCursorMove(dx: Int, dy: Int, selecting: Boolean)
@@ -451,7 +455,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
     // ---------------------------------------------------------------- touch
 
-    private enum class Mode { PRESS, CURSOR, DELETE_GESTURE, DELETE_REPEAT, KEY_REPEAT, DONE }
+    private enum class Mode { PRESS, HELD_MODIFIER, CURSOR, DELETE_GESTURE, DELETE_REPEAT, KEY_REPEAT, DONE }
 
     private inner class Pointer(val id: Int, val key: PlacedKey, val startX: Float, val startY: Float) {
         var lastX = startX
@@ -503,6 +507,17 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         // in the order they were pressed, and stop a key that is repeating. (Copied, as firing a key can
         // cancel every touch.)
         for (p in pointers.values.toList()) {
+            if (p.mode == Mode.PRESS && p.key.key.action == KeyAction.Ctrl) {
+                if (p.corner == null) {
+                    // Held down as part of a shortcut: from now on a drifting finger is not a corner swipe.
+                    p.mode = Mode.HELD_MODIFIER
+                } else {
+                    p.mode = Mode.DONE
+                    listener.onCtrlUp(tapped = false)
+                    fire(p)
+                }
+                continue
+            }
             val repeating = p.mode == Mode.KEY_REPEAT && p.key.key.style == KeyStyle.CHARACTER
             val waiting = p.mode == Mode.PRESS && commitsOnNextKey(p.key.key)
             if (!repeating && !waiting) continue
@@ -516,6 +531,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         haptic(HapticFeedbackConstants.KEYBOARD_TAP)
         when (val action = pk.key.action) {
             KeyAction.Shift -> listener.onShiftDown()
+            KeyAction.Ctrl -> listener.onCtrlDown()
             KeyAction.Delete -> if (settings.deleteRepeat) schedule(p, timing.deleteDelayMs) { deleteRepeat(p) }
             KeyAction.Space -> if (settings.trackpad) {
                 schedule(p, settings.trackpadLongPressMs) {
@@ -584,6 +600,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         if (ignoredPointers.remove(id)) return
         val p = pointers.remove(id) ?: return
         cancelPending(p)
+        if (p.key.key.action == KeyAction.Ctrl && p.mode != Mode.DONE) {
+            listener.onCtrlUp(tapped = p.mode == Mode.HELD_MODIFIER || p.corner == null)
+        }
         when (p.mode) {
             Mode.PRESS -> fire(p)
             Mode.CURSOR -> if (pointers.values.none { it.mode == Mode.CURSOR }) selecting = false
@@ -597,6 +616,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         for (p in pointers.values) {
             cancelPending(p)
             if (p.key.key.action == KeyAction.Shift) listener.onShiftUp()
+            if (p.key.key.action == KeyAction.Ctrl) listener.onCtrlUp(tapped = false)
         }
         pointers.clear()
         ignoredPointers.clear()
@@ -607,7 +627,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private fun fire(p: Pointer) {
         val action = p.corner?.let { p.key.key.corners[it] } ?: p.key.key.action
         when (action) {
-            KeyAction.Shift -> Unit
+            KeyAction.Shift, KeyAction.Ctrl -> Unit
             KeyAction.Delete -> listener.onDelete(DeleteOp.CHAR_BACK, 1)
             else -> listener.onAction(action)
         }

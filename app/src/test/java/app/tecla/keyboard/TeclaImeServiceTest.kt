@@ -9,6 +9,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import app.tecla.keyboard.model.KeyAction
 import app.tecla.keyboard.model.KeyboardPage
+import app.tecla.keyboard.model.SpecialKey
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,6 +43,81 @@ class TeclaImeServiceTest {
     }
 
     private fun page(): KeyboardPage = ReflectionHelpers.getField(service, "page")
+
+    private fun tapCtrl() {
+        service.onCtrlDown()
+        service.onCtrlUp(tapped = true)
+    }
+
+    private fun tapShift() {
+        service.onShiftDown()
+        service.onShiftUp()
+    }
+
+    @Test
+    fun `shift is part of a ctrl shortcut`() {
+        open(InputType.TYPE_NULL)
+        tapCtrl()
+        tapShift()
+        service.onAction(KeyAction.Text("v"))
+        service.onAction(KeyAction.Text("v"))
+        assertEquals(listOf("Ctrl+Shift+${KeyEvent.KEYCODE_V}", "'v'"), sent)
+    }
+
+    @Test
+    fun `holding ctrl and shift applies to every key until they are let go`() {
+        open(InputType.TYPE_NULL)
+        service.onCtrlDown()
+        service.onAction(KeyAction.Text("c"))
+        service.onShiftDown()
+        service.onAction(KeyAction.Text("v"))
+        service.onAction(KeyAction.Special(SpecialKey.LEFT))
+        service.onShiftUp()
+        service.onCtrlUp(tapped = true)
+        service.onAction(KeyAction.Text("x"))
+        val expected = listOf(
+            "Ctrl+${KeyEvent.KEYCODE_C}",
+            "Ctrl+Shift+${KeyEvent.KEYCODE_V}",
+            "Ctrl+Shift+${KeyEvent.KEYCODE_DPAD_LEFT}",
+            "'x'"
+        )
+        assertEquals(expected, sent)
+    }
+
+    @Test
+    fun `caps lock and auto-capitalization do not add shift to a shortcut`() {
+        open(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        tapCtrl()
+        service.onAction(KeyAction.Text("v"))
+        tapShift()
+        tapShift()
+        tapCtrl()
+        service.onAction(KeyAction.Text("c"))
+        assertEquals(listOf("Ctrl+${KeyEvent.KEYCODE_V}", "Ctrl+${KeyEvent.KEYCODE_C}"), sent)
+    }
+
+    @Test
+    fun `symbols that need shift on a physical keyboard send it in shortcuts`() {
+        open(InputType.TYPE_NULL)
+        tapCtrl()
+        service.onAction(KeyAction.Text("_"))
+        assertEquals(listOf("Ctrl+Shift+${KeyEvent.KEYCODE_MINUS}"), sent)
+    }
+
+    @Test
+    fun `shift works with tab and end`() {
+        open(InputType.TYPE_NULL)
+        tapShift()
+        service.onAction(KeyAction.Special(SpecialKey.TAB))
+        service.onShiftDown()
+        service.onAction(KeyAction.Special(SpecialKey.END))
+        service.onShiftUp()
+        service.onAction(KeyAction.Special(SpecialKey.TAB))
+        assertEquals(
+            listOf("Shift+${KeyEvent.KEYCODE_TAB}", "Shift+${KeyEvent.KEYCODE_MOVE_END}", "${KeyEvent.KEYCODE_TAB}"),
+            sent
+        )
+    }
 
     @Test
     fun `fn goes back to the page the field opened with`() {

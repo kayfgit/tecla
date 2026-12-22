@@ -20,6 +20,7 @@ import android.widget.LinearLayout
 import androidx.preference.PreferenceManager
 import app.tecla.keyboard.logic.Accents
 import app.tecla.keyboard.logic.DeleteOp
+import app.tecla.keyboard.logic.ModifierLatch
 import app.tecla.keyboard.logic.ShiftController
 import app.tecla.keyboard.logic.TextEdits
 import app.tecla.keyboard.logic.enterKeyStyle
@@ -54,7 +55,7 @@ class TeclaImeService :
     private var selStart = 0
     private var selEnd = 0
     private var pendingAccent: Accent? = null
-    private var ctrl = false
+    private val ctrl = ModifierLatch()
     private var alt = false
     private lateinit var prefs: SharedPreferences
     private var settings = KeyboardSettings.DEFAULT
@@ -154,7 +155,7 @@ class TeclaImeService :
         if (!restarting) {
             shift.reset()
             pendingAccent = null
-            ctrl = false
+            ctrl.reset()
             alt = false
             showEmoji(false)
         }
@@ -240,7 +241,7 @@ class TeclaImeService :
                 enterLabel = label,
                 enterAccent = accent,
                 pendingAccent = pendingAccent,
-                ctrl = ctrl,
+                ctrl = ctrl.isOn,
                 alt = alt
             )
         )
@@ -299,26 +300,40 @@ class TeclaImeService :
         sendKeyEvent(KeyEvent.ACTION_UP, code, meta)
     }
 
-    /** Returns the meta state for the latched Ctrl/Alt modifiers and releases them (they are one-shot). */
+    /** Sends a key with modifiers. Text fields only notice Shift while they see the Shift key itself held down. */
+    private fun sendShortcut(code: Int, meta: Int) {
+        val shifted = meta and KeyEvent.META_SHIFT_ON != 0
+        if (shifted) sendKeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, SHIFT_META)
+        sendKey(code, meta)
+        if (shifted) sendKeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0)
+    }
+
+    /**
+     * Returns the meta state for Ctrl/Alt, plus Shift if it is used with them, or 0 if neither is on.
+     * Tapped modifiers are one-shot, so they are released.
+     */
     private fun consumeModifiers(): Int {
         var meta = 0
-        if (ctrl) meta = meta or KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+        if (ctrl.consume()) meta = meta or CTRL_META
         if (alt) meta = meta or KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
-        ctrl = false
         alt = false
+        if (meta != 0 && shift.appliesToShortcut) meta = meta or SHIFT_META
         return meta
     }
 
-    private fun keyCodeFor(text: String): Int? {
+    /** A key on a physical keyboard, with the [meta] state needed to type a symbol with it (Shift for _). */
+    private data class PhysicalKey(val code: Int, val meta: Int = 0)
+
+    private fun physicalKeyFor(text: String): PhysicalKey? {
         if (text.length != 1) return null
         val c = text[0].lowercaseChar()
         return when (c) {
-            in 'a'..'z' -> KeyEvent.KEYCODE_A + (c - 'a')
-            in '0'..'9' -> KeyEvent.KEYCODE_0 + (c - '0')
-            ' ' -> KeyEvent.KEYCODE_SPACE
+            in 'a'..'z' -> PhysicalKey(KeyEvent.KEYCODE_A + (c - 'a'))
+            in '0'..'9' -> PhysicalKey(KeyEvent.KEYCODE_0 + (c - '0'))
+            ' ' -> PhysicalKey(KeyEvent.KEYCODE_SPACE)
             else -> KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(charArrayOf(c))
                 ?.firstOrNull { it.action == KeyEvent.ACTION_DOWN && !KeyEvent.isModifierKey(it.keyCode) }
-                ?.keyCode
+                ?.let { PhysicalKey(it.keyCode, if (it.isShiftPressed) SHIFT_META else 0) }
         }
     }
 
@@ -332,18 +347,25 @@ class TeclaImeService :
             } else {
                 action.accent
             }
-            is KeyAction.Special -> sendKey(keyCodeFor(action.key), consumeModifiers())
+            is KeyAction.Special -> pressSpecial(action.key)
             KeyAction.Space -> typeSpace()
             KeyAction.Enter -> enter()
-            KeyAction.Ctrl -> ctrl = !ctrl
             KeyAction.Alt -> alt = !alt
             KeyAction.Fn -> page = if (page == KeyboardPage.FN) fieldPage else KeyboardPage.FN
             KeyAction.Emoji -> showEmoji(true)
             KeyAction.Settings -> openSettings()
             KeyAction.SwitchKeyboard -> showPicker()
-            KeyAction.Shift, KeyAction.Delete, KeyAction.Gap -> Unit
+            KeyAction.Shift, KeyAction.Ctrl, KeyAction.Delete, KeyAction.Gap -> Unit
         }
         render()
+    }
+
+    private fun pressSpecial(key: SpecialKey) {
+        var meta = consumeModifiers()
+        // Keys that repeat (arrows) need shift held: a tapped one would only cover the first repeat.
+        if (if (key.repeats) shift.isHeld else shift.appliesToShortcut) meta = meta or SHIFT_META
+        sendShortcut(keyCodeFor(key), meta)
+        otherKeyUsed()
     }
 
     private fun keyCodeFor(key: SpecialKey): Int = when (key) {
@@ -367,9 +389,9 @@ class TeclaImeService :
         // Per character, so a shifted ß stays ß instead of becoming "SS".
         var out = if (shift.isUpperCase && page == KeyboardPage.LETTERS) text.map { it.uppercaseChar() }.joinToString("") else text
         val meta = consumeModifiers()
-        val code = if (meta != 0) keyCodeFor(text) else null
-        if (code != null) {
-            sendKey(code, meta)
+        val key = if (meta != 0) physicalKeyFor(text) else null
+        if (key != null) {
+            sendShortcut(key.code, meta or key.meta)
         } else {
             pendingAccent?.let { out = Accents.compose(it, out) }
             ic.commitText(out, 1)
@@ -384,7 +406,7 @@ class TeclaImeService :
         val accent = pendingAccent
         when {
             accent != null -> ic.commitText(accent.spacing, 1)
-            meta != 0 -> sendKey(KeyEvent.KEYCODE_SPACE, meta)
+            meta != 0 -> sendShortcut(KeyEvent.KEYCODE_SPACE, meta)
             else -> ic.commitText(" ", 1)
         }
         pendingAccent = null
@@ -398,7 +420,7 @@ class TeclaImeService :
         val meta = consumeModifiers()
         otherKeyUsed()
         if (meta != 0) {
-            sendKey(KeyEvent.KEYCODE_ENTER, meta)
+            sendShortcut(KeyEvent.KEYCODE_ENTER, meta)
             return
         }
         val action = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
@@ -418,6 +440,16 @@ class TeclaImeService :
 
     override fun onShiftUp() {
         shift.onRelease()
+        render()
+    }
+
+    override fun onCtrlDown() {
+        ctrl.onPress()
+        render()
+    }
+
+    override fun onCtrlUp(tapped: Boolean) {
+        ctrl.onRelease(tapped)
         render()
     }
 

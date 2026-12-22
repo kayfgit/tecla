@@ -29,6 +29,9 @@ All notable changes to this project are documented here. The format follows
   - Fn: holding it for the keyboard picker, and how long to hold.
   - Emoji: how many recent emoji to keep, and clearing them.
   - Reset all settings.
+- Ctrl can be held down while pressing other keys, as well as tapped first.
+- Shift works in shortcuts and with Tab, Home, End and Page Up/Down
+  (Ctrl+Shift+V, Shift+Tab, Shift+End to select). Arrows need shift held.
 - Home / End on the ctrl key's top-left / top-right corners, and Page Up /
   Page Down on the return key's top-left / bottom-left corners.
 - Holding a letter, number or symbol keeps typing it until you let go: after
@@ -39,6 +42,17 @@ All notable changes to this project are documented here. The format follows
   Tab above a.
 
 ### Fixed
+- Typing fast no longer mixes up the order of space, return or delete and the
+  next key when the two presses overlap ("t " instead of " t").
+- Tapping shift right after a letter is no longer cancelled when the app is
+  slow to report the previous letter.
+- Symbols that need Shift on a physical keyboard send it in shortcuts, so
+  Ctrl+_ is no longer sent as Ctrl+-.
+- In number, phone and date fields, tapping Fn twice goes back to the numbers
+  page instead of getting stuck on letters.
+- Word delete no longer does nothing at a non-breaking or full-width space,
+  and deletes words with combining marks (Hindi, Persian, some accented text)
+  whole instead of in pieces.
 - The emoji pane's delete button could keep deleting after the keyboard was
   hidden while it was held. It now stops whenever the keyboard closes.
 - The emoji pane's delete button now repeats like the delete key (400ms wait,
