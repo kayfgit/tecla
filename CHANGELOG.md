@@ -7,6 +7,25 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- A settings screen (Settings button in the Tecla app, or the Fn key's
+  bottom-right corner) with a setting for every feature. Changes apply to the
+  keyboard straight away, and the defaults keep it working as before:
+  - Look: theme (blackout, dark, light, or follow the system), key height
+    (separately for landscape), key text size, the magnified key preview,
+    corner symbols on letters, and words on the return key.
+  - Typing: vibration on key press, auto-capitalization, what tapping shift
+    does after auto-capitalization (caps lock, or off like the iPhone), the
+    number pad in number fields, and corner swipes on letters and how far to
+    swipe.
+  - Hold to repeat: on/off for keys and for delete, how long to hold before
+    repeating, repeat speeds, delete's top speed and when it speeds up.
+  - Delete swipes: on/off, swipe distance, repeating while held, and the pace
+    for words.
+  - Space bar: the cursor on/off, long-press time, slide distance, cursor
+    speed for letters and for lines, and second-finger selection.
+  - Fn: holding it for the keyboard picker, and how long to hold.
+  - Emoji: how many recent emoji to keep, and clearing them.
+  - Reset all settings.
 - Holding a letter, number or symbol keeps typing it until you let go: after
   400ms, about 30 a second. Holding on an accent corner repeats the accent
   mark itself (^^^^), and holding on a symbol corner repeats the symbol.
@@ -15,6 +34,14 @@ All notable changes to this project are documented here. The format follows
   Tab above a.
 
 ### Fixed
+- The emoji pane's delete button could keep deleting after the keyboard was
+  hidden while it was held. It now stops whenever the keyboard closes.
+- The emoji pane's delete button now repeats like the delete key (400ms wait,
+  about 30 a second, speeding up to about 75) instead of a fixed pace.
+- The balloon shown while swiping to an accent corner shows the plain accent
+  mark (´), like the corner hint, instead of the old dotted-circle glyph.
+- Opening the emoji pane for the first time no longer stutters: emoji load in
+  the background when the keyboard starts.
 - The keyboard no longer sinks over the navigation bar and its switch/hide
   buttons. Before, if the bar was hidden for a moment (a fullscreen app or a
   transition), the keys could stay low until you switched keyboards.
@@ -46,6 +73,7 @@ All notable changes to this project are documented here. The format follows
 - Shift no longer turns ß into "SS".
 
 ### Removed
+- The unused vibration permission (key haptics never needed it).
 - The 123 key and the numbers/symbols pages; their characters are in the
   letter corners now. Number, phone and date fields still open a numbers
   page on their own.

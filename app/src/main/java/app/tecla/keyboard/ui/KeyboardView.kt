@@ -2,6 +2,7 @@ package app.tecla.keyboard.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -15,7 +16,6 @@ import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
-import app.tecla.keyboard.logic.CursorSpeed
 import app.tecla.keyboard.logic.DeleteGestureTracker
 import app.tecla.keyboard.logic.DeleteOp
 import app.tecla.keyboard.logic.RepeatTiming
@@ -24,12 +24,15 @@ import app.tecla.keyboard.logic.TrackpadAccumulator
 import app.tecla.keyboard.logic.cornerOf
 import app.tecla.keyboard.model.Box
 import app.tecla.keyboard.model.Corner
+import app.tecla.keyboard.model.Key
 import app.tecla.keyboard.model.KeyAction
 import app.tecla.keyboard.model.KeyStyle
 import app.tecla.keyboard.model.KeyboardGeometry
 import app.tecla.keyboard.model.KeyboardPage
 import app.tecla.keyboard.model.PlacedKey
+import app.tecla.keyboard.model.cornerLabel
 import app.tecla.keyboard.model.heldAction
+import app.tecla.keyboard.settings.KeyboardSettings
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -58,12 +61,15 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private val previewSpace = dp(64f)
     private val topPadding = dp(8f)
     private val bottomPadding = dp(6f)
-    private val rowHeight = dp(54f)
     private val sidePadding = dp(3f)
     private val keyGapH = dp(6f)
     private val keyGapV = dp(11f)
     private val keyRadius = dp(5f)
-    private val cornerSwipeThreshold = dp(16f)
+
+    private var settings = KeyboardSettings.DEFAULT
+
+    private val landscape get() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    private val rowHeight get() = dp((if (landscape) settings.keyHeightLandscapeDp else settings.keyHeightDp).toFloat())
 
     /** Y offset where the keyboard background starts; everything above it is see-through. */
     val keysTop: Int get() = previewSpace.toInt()
@@ -74,6 +80,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private var theme = KeyboardTheme.BLACKOUT
     private var state = KeyboardState()
     private var geometry: KeyboardGeometry? = null
+    private val timing get() = settings.repeatTiming
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -92,6 +99,15 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             theme = newTheme
             invalidate()
         }
+    }
+
+    /** Applies new settings. The height may change, so the caller should also resize anything sized from [keysHeight]. */
+    fun setSettings(newSettings: KeyboardSettings) {
+        if (settings == newSettings) return
+        settings = newSettings
+        geometry = null
+        requestLayout()
+        invalidate()
     }
 
     fun setState(newState: KeyboardState) {
@@ -125,7 +141,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         for (pk in geometry().keys) drawKey(canvas, pk, cursorMode)
         for (p in pointers.values) {
             val held = p.mode == Mode.PRESS || p.mode == Mode.KEY_REPEAT
-            if (held && p.key.key.style == KeyStyle.CHARACTER) drawBalloon(canvas, p)
+            if (held && settings.keyPreview && p.key.key.style == KeyStyle.CHARACTER) drawBalloon(canvas, p)
         }
     }
 
@@ -172,20 +188,13 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             is KeyAction.Special -> drawLabel(canvas, key.label, cx, cy, sp(if (action.key.label.length > 3) 13f else 17f), fg)
             else -> drawLabel(canvas, key.label, cx, cy, sp(16f), fg)
         }
-        for ((corner, cornerAction) in key.corners) drawCorner(canvas, r, corner, cornerAction)
+        if (cornersEnabled(key)) for ((corner, cornerAction) in key.corners) drawCorner(canvas, r, corner, cornerAction)
     }
 
-    private fun cornerLabel(action: KeyAction): String = when (action) {
-        is KeyAction.Text -> action.text
-        is KeyAction.Dead -> action.accent.label
-        is KeyAction.Special -> action.key.label
-        KeyAction.Ctrl -> "ctrl"
-        KeyAction.Alt -> "alt"
-        KeyAction.SwitchKeyboard -> "⌨︎"
-        KeyAction.Emoji -> "☺︎"
-        KeyAction.Settings -> "⚙︎"
-        else -> ""
-    }
+    /** Corner swipes and hints on letters can be turned off; the Fn key's corners always work. */
+    private fun cornerSwipesOn(key: Key) = key.style != KeyStyle.CHARACTER || settings.cornerSwipes
+
+    private fun cornersEnabled(key: Key) = cornerSwipesOn(key) && (key.style != KeyStyle.CHARACTER || settings.cornerHints)
 
     private fun isCornerActive(action: KeyAction) = when (action) {
         is KeyAction.Dead -> action.accent == state.pendingAccent
@@ -200,7 +209,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             drawAccentHint(canvas, r, corner, action)
             return
         }
-        val label = cornerLabel(action)
+        val label = action.cornerLabel
         val word = label.length > 2
         val size = sp(if (word) 9.5f else 11f)
         val color = if (isCornerActive(action)) theme.accent else theme.hint
@@ -218,7 +227,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
      */
     private fun drawAccentHint(canvas: Canvas, r: RectF, corner: Corner, action: KeyAction.Dead) {
         val mark = action.accent.spacing
-        textPaint.textSize = sp(20f)
+        textPaint.textSize = sp(20f) * settings.labelScale
         textPaint.typeface = Typeface.DEFAULT_BOLD
         textPaint.textAlign = Paint.Align.LEFT
         textPaint.color = if (isCornerActive(action)) theme.accent else theme.accentHint
@@ -240,7 +249,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         bold: Boolean = false,
         align: Paint.Align = Paint.Align.CENTER
     ) {
-        textPaint.textSize = size
+        textPaint.textSize = size * settings.labelScale
         textPaint.color = color
         textPaint.textAlign = align
         textPaint.typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
@@ -422,7 +431,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         strokePaint.strokeWidth = oldWidth
 
         val cornerAction = p.corner?.let { pk.key.corners[it] }
-        val label = if (cornerAction != null) cornerLabel(cornerAction) else letterCase(pk.key.label)
+        val label = if (cornerAction != null) cornerAction.cornerLabel else letterCase(pk.key.label)
         val color = if (cornerAction != null) theme.accent else theme.keyText
         drawLabel(canvas, label, (headLeft + headRight) / 2, (headTop + headBottom) / 2, sp(34f), color)
     }
@@ -436,8 +445,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         var lastY = startY
         var mode = Mode.PRESS
         var corner: Corner? = null
-        val deleteTracker = DeleteGestureTracker(dp(18f))
-        val trackpad = TrackpadAccumulator(dp(CursorSpeed.STEP_X_DP), dp(CursorSpeed.STEP_Y_DP))
+        val deleteTracker = DeleteGestureTracker(dp(settings.deleteSwipeDp.toFloat()))
+        val trackpad = TrackpadAccumulator(dp(settings.cursorStepXDp), dp(settings.cursorStepYDp))
         var repeatCount = 0
         var pending: Runnable? = null
 
@@ -470,9 +479,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private fun pointerDown(id: Int, x: Float, y: Float) {
         // A second finger while using the space-bar trackpad toggles text selection (like iPhone).
         if (pointers.values.any { it.mode == Mode.CURSOR }) {
-            selecting = !selecting
             ignoredPointers += id
-            haptic(HapticFeedbackConstants.CLOCK_TICK)
+            if (settings.twoFingerSelect) {
+                selecting = !selecting
+                haptic(HapticFeedbackConstants.CLOCK_TICK)
+            }
             return
         }
         // Fast two-thumb typing: commit any key still held before handling the new one,
@@ -491,18 +502,22 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         haptic(HapticFeedbackConstants.KEYBOARD_TAP)
         when (val action = pk.key.action) {
             KeyAction.Shift -> listener.onShiftDown()
-            KeyAction.Delete -> schedule(p, REPEAT_DELAY_MS) { deleteRepeat(p) }
-            KeyAction.Space -> schedule(p, SPACE_LONG_PRESS_MS) {
-                if (p.mode == Mode.PRESS) {
-                    enterCursorMode(p)
-                    haptic(HapticFeedbackConstants.LONG_PRESS)
+            KeyAction.Delete -> if (settings.deleteRepeat) schedule(p, timing.deleteDelayMs) { deleteRepeat(p) }
+            KeyAction.Space -> if (settings.trackpad) {
+                schedule(p, settings.trackpadLongPressMs) {
+                    if (p.mode == Mode.PRESS) {
+                        enterCursorMode(p)
+                        haptic(HapticFeedbackConstants.LONG_PRESS)
+                    }
                 }
             }
-            KeyAction.Fn -> schedule(p, LONG_PRESS_MS) {
-                if (p.mode == Mode.PRESS && p.corner == null) {
-                    p.mode = Mode.DONE
-                    haptic(HapticFeedbackConstants.LONG_PRESS)
-                    listener.onShowKeyboardPicker()
+            KeyAction.Fn -> if (settings.fnLongPress) {
+                schedule(p, settings.fnLongPressMs) {
+                    if (p.mode == Mode.PRESS && p.corner == null) {
+                        p.mode = Mode.DONE
+                        haptic(HapticFeedbackConstants.LONG_PRESS)
+                        listener.onShowKeyboardPicker()
+                    }
                 }
             }
             else -> scheduleKeyRepeat(p)
@@ -513,19 +528,20 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val p = pointers[id] ?: return
         when (p.mode) {
             Mode.PRESS -> when (p.key.key.action) {
-                KeyAction.Space -> if (abs(x - p.startX) > dp(12f)) {
+                KeyAction.Space -> if (settings.trackpad && abs(x - p.startX) > dp(settings.trackpadSlideDp.toFloat())) {
                     cancelPending(p)
                     enterCursorMode(p)
                 }
-                KeyAction.Delete -> if (p.deleteTracker.update(x - p.startX, y - p.startY)) {
+                KeyAction.Delete -> if (settings.deleteSwipes && p.deleteTracker.update(x - p.startX, y - p.startY)) {
                     // Swipe chosen: delete once now, then repeat like a held key while the finger stays out.
                     cancelPending(p)
                     p.mode = Mode.DELETE_GESTURE
                     p.deleteTracker.op?.let { performDelete(it, 1) }
-                    if (p.deleteTracker.repeats) schedule(p, REPEAT_DELAY_MS) { swipeRepeat(p) }
+                    if (settings.deleteSwipeRepeat && p.deleteTracker.repeats) schedule(p, timing.deleteDelayMs) { swipeRepeat(p) }
                 }
-                else -> if (p.key.key.corners.isNotEmpty()) {
-                    val corner = cornerOf(x - p.startX, y - p.startY, cornerSwipeThreshold)?.takeIf { it in p.key.key.corners }
+                else -> if (p.key.key.corners.isNotEmpty() && cornerSwipesOn(p.key.key)) {
+                    val threshold = dp(settings.cornerSwipeDp.toFloat())
+                    val corner = cornerOf(x - p.startX, y - p.startY, threshold)?.takeIf { it in p.key.key.corners }
                     if (corner != p.corner) {
                         p.corner = corner
                         // Holding still on a new corner (or back on the key) restarts the repeat wait.
@@ -595,7 +611,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         p.mode = Mode.DELETE_REPEAT
         p.repeatCount++
         listener.onDelete(DeleteOp.CHAR_BACK, 1)
-        scheduleNext(p, RepeatTiming.deleteInterval(p.repeatCount)) { deleteRepeat(p) }
+        scheduleNext(p, timing.deleteInterval(p.repeatCount)) { deleteRepeat(p) }
     }
 
     /** A held delete swipe repeats: letters forward speed up like holding delete, words at a steady pace. */
@@ -605,17 +621,17 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             performDelete(op, 1)
             p.repeatCount++
         }
-        val interval = if (op == DeleteOp.CHAR_FORWARD) RepeatTiming.deleteInterval(p.repeatCount) else WORD_REPEAT_INTERVAL_MS
+        val interval = if (op == DeleteOp.CHAR_FORWARD) timing.deleteInterval(p.repeatCount) else settings.wordRepeatMs
         scheduleNext(p, interval) { swipeRepeat(p) }
     }
 
     /** Starts the hold-to-repeat wait for whatever the finger is on now (the key or one of its corners). */
     private fun scheduleKeyRepeat(p: Pointer) {
-        val held = p.key.key.heldAction(p.corner)
+        val held = p.key.key.heldAction(p.corner)?.takeIf { settings.keyRepeat }
         if (held == null) {
             cancelPending(p)
         } else {
-            schedule(p, REPEAT_DELAY_MS) { keyRepeat(p, held) }
+            schedule(p, timing.keyDelayMs) { keyRepeat(p, held) }
         }
     }
 
@@ -624,21 +640,14 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         if (p.mode != Mode.PRESS && p.mode != Mode.KEY_REPEAT) return
         p.mode = Mode.KEY_REPEAT
         listener.onAction(action)
-        scheduleNext(p, RepeatTiming.KEY_INTERVAL_MS) { keyRepeat(p, action) }
+        scheduleNext(p, timing.keyIntervalMs) { keyRepeat(p, action) }
     }
 
     private fun schedule(p: Pointer, delayMs: Long, block: () -> Unit) = scheduleAt(p, SystemClock.uptimeMillis() + delayMs, block)
 
-    /**
-     * Schedules the next step of a repeat [intervalMs] after the previous one was due (not after it
-     * ran), so the time each repeat takes does not pile up and slow fast repeats down. After a long
-     * stall it restarts from now instead of firing a burst to catch up.
-     */
-    private fun scheduleNext(p: Pointer, intervalMs: Long, block: () -> Unit) {
-        val now = SystemClock.uptimeMillis()
-        val due = p.dueAt + intervalMs
-        scheduleAt(p, if (now - due > 2 * intervalMs) now else due, block)
-    }
+    /** Schedules the next step of a repeat; see [RepeatTiming.nextDueAt]. */
+    private fun scheduleNext(p: Pointer, intervalMs: Long, block: () -> Unit) =
+        scheduleAt(p, RepeatTiming.nextDueAt(p.dueAt, intervalMs, SystemClock.uptimeMillis()), block)
 
     private fun scheduleAt(p: Pointer, atMs: Long, block: () -> Unit) {
         cancelPending(p)
@@ -660,14 +669,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     }
 
     private fun haptic(constant: Int) {
-        performHapticFeedback(constant)
+        if (settings.haptics) performHapticFeedback(constant)
     }
 
     private companion object {
         const val ROWS = 4
-        const val REPEAT_DELAY_MS = RepeatTiming.START_DELAY_MS
-        const val WORD_REPEAT_INTERVAL_MS = 230L
-        const val SPACE_LONG_PRESS_MS = 350L
-        const val LONG_PRESS_MS = 450L
     }
 }

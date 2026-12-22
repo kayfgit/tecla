@@ -85,4 +85,31 @@ class ShiftControllerTest {
         shift.applyAutoCaps(false)
         assertEquals(ShiftMode.OFF, shift.mode)
     }
+
+    @Test
+    fun `with the iPhone option, tapping shift after auto caps turns it off`() {
+        shift.autoCapsTapTurnsOff = true
+        shift.applyAutoCaps(true)
+        tap()
+        assertEquals(ShiftMode.OFF, shift.mode)
+        tap()
+        assertEquals(ShiftMode.ONCE, shift.mode)
+    }
+
+    @Test
+    fun `with the iPhone option, a shift you tapped yourself still cycles to caps lock`() {
+        shift.autoCapsTapTurnsOff = true
+        tap()
+        tap()
+        assertEquals(ShiftMode.LOCKED, shift.mode)
+    }
+
+    @Test
+    fun `with the iPhone option, auto caps after a tapped shift does not change the cycle`() {
+        shift.autoCapsTapTurnsOff = true
+        tap()
+        shift.applyAutoCaps(true)
+        tap()
+        assertEquals(ShiftMode.LOCKED, shift.mode)
+    }
 }

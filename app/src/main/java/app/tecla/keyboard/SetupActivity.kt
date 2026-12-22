@@ -19,6 +19,9 @@ class SetupActivity : Activity() {
         findViewById<Button>(R.id.choose).setOnClickListener {
             getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
         }
+        findViewById<Button>(R.id.settings).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
     }
 
     override fun onResume() {

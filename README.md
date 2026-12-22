@@ -3,9 +3,10 @@
 An Android keyboard that combines the best parts of the iPhone keyboard, Samsung
 Keyboard and Unexpected Keyboard.
 
-## Features (v0.2.0)
+## Features
 
-- iPhone-style layout in a blackout (pure black) theme.
+- iPhone-style layout in a blackout (pure black) theme, with dark, light and
+  follow-system themes.
 - Space-bar trackpad for moving the cursor and selecting text.
 - Delete key with swipe modes: words back/forward, letters forward, line back.
 - Corner swipes (Unexpected Keyboard style): numbers, symbols and accent dead keys
@@ -14,12 +15,13 @@ Keyboard and Unexpected Keyboard.
 - Hold any letter, number or symbol to repeat it.
 - Fn page with F1-F12, Esc, Tab, Home/End, Page Up/Down and arrows.
 - Emoji picker with recents.
+- Fully customizable: every feature can be turned off or tuned in Settings.
 
 See [CHANGELOG.md](CHANGELOG.md) for details.
 
 ## Build and install
 
-Requires JDK 17 and the Android SDK (platform 34).
+Requires JDK 17 and the Android SDK (platform 37).
 
 ```bash
 ./gradlew assembleDebug
@@ -39,9 +41,10 @@ Use `./gradlew ktlintFormat` to auto-format.
 ## Code layout
 
 - `model/` – key layouts and touch geometry (pure Kotlin, unit-tested).
+- `settings/` – every setting with its default and limits (`SettingsSpec`), read into `KeyboardSettings` (pure Kotlin, unit-tested). The settings screen is built from this list.
 - `logic/` – shift, accents, text-deletion rules, emoji data and gesture trackers (pure Kotlin, unit-tested).
 - `ui/KeyboardView.kt` – drawing and touch handling; `ui/EmojiPane.kt` – the emoji picker.
-- `TeclaImeService.kt` – the input method service that talks to apps.
+- `TeclaImeService.kt` – the input method service that talks to apps; `SettingsActivity.kt` – the settings screen.
 
 ## Emoji data
 

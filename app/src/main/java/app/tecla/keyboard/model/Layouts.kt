@@ -9,10 +9,7 @@ enum class Accent(val combining: Char, val spacing: String) {
     CEDILLA('̧', "¸"),
     CARON('̌', "ˇ"),
     MACRON('̄', "¯"),
-    DIAERESIS('̈', "¨");
-
-    /** The accent drawn on a dotted circle, like Unexpected Keyboard shows it. */
-    val label: String get() = "◌$combining"
+    DIAERESIS('̈', "¨")
 }
 
 /** Keys from a physical keyboard that have no character, used on the Fn page. */
@@ -80,10 +77,24 @@ sealed interface KeyAction {
 
 /**
  * Whether holding a key with this action keeps typing it: letters, numbers and symbols, plus the
- * Fn page's arrows and forward delete. (Delete has its own repeat that speeds up to whole words.)
+ * Fn page's arrows and forward delete. (Delete has its own repeat, which speeds up the longer it is held.)
  */
 val KeyAction.repeatsWhenHeld: Boolean
     get() = this is KeyAction.Text || (this is KeyAction.Special && key.repeats)
+
+/** The small label for this action in a key's corner, also shown in the balloon while swiping to it. */
+val KeyAction.cornerLabel: String
+    get() = when (this) {
+        is KeyAction.Text -> text
+        is KeyAction.Dead -> accent.spacing
+        is KeyAction.Special -> key.label
+        KeyAction.Ctrl -> "ctrl"
+        KeyAction.Alt -> "alt"
+        KeyAction.SwitchKeyboard -> "⌨︎"
+        KeyAction.Emoji -> "☺︎"
+        KeyAction.Settings -> "⚙︎"
+        else -> ""
+    }
 
 /** Where an extra action sits on a key; swipe toward that corner to use it. */
 enum class Corner { TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT }

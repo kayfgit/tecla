@@ -6,7 +6,7 @@ import org.junit.Test
 class RepeatTimingTest {
     /** How many repeats fire while a key is held for [holdMs], given the wait after each repeat. */
     private fun repeatsWithin(holdMs: Long, interval: (repeatsSoFar: Int) -> Long): Int {
-        var t = RepeatTiming.START_DELAY_MS
+        var t = RepeatTiming.DEFAULT.keyDelayMs
         var count = 0
         while (t <= holdMs) {
             count++
@@ -15,9 +15,9 @@ class RepeatTimingTest {
         return count
     }
 
-    private fun deletes(holdMs: Long) = repeatsWithin(holdMs, RepeatTiming::deleteInterval)
+    private fun deletes(holdMs: Long) = repeatsWithin(holdMs, RepeatTiming.DEFAULT::deleteInterval)
 
-    private fun letters(holdMs: Long) = repeatsWithin(holdMs) { RepeatTiming.KEY_INTERVAL_MS }
+    private fun letters(holdMs: Long) = repeatsWithin(holdMs) { RepeatTiming.DEFAULT.keyIntervalMs }
 
     private fun assertNear(expected: Int, actual: Int, tolerance: Int) {
         assertTrue("expected about $expected, got $actual", actual in expected - tolerance..expected + tolerance)
@@ -25,8 +25,8 @@ class RepeatTimingTest {
 
     @Test
     fun `nothing repeats before the start delay`() {
-        assertTrue(deletes(RepeatTiming.START_DELAY_MS - 1) == 0)
-        assertTrue(letters(RepeatTiming.START_DELAY_MS - 1) == 0)
+        assertTrue(deletes(RepeatTiming.DEFAULT.keyDelayMs - 1) == 0)
+        assertTrue(letters(RepeatTiming.DEFAULT.keyDelayMs - 1) == 0)
     }
 
     // Samsung Keyboard on a Galaxy A36, holding delete: 1.2s = 45, 2s = 110, 3s = 185 letters
@@ -40,7 +40,8 @@ class RepeatTimingTest {
 
     @Test
     fun `delete starts at a steady pace before speeding up`() {
-        assertTrue(RepeatTiming.deleteInterval(1) > RepeatTiming.deleteInterval(RepeatTiming.DELETE_FAST_AFTER))
+        val timing = RepeatTiming.DEFAULT
+        assertTrue(timing.deleteInterval(1) > timing.deleteInterval(timing.deleteFastAfter))
     }
 
     @Test
