@@ -2,6 +2,7 @@ package app.tecla.keyboard.settings
 
 import app.tecla.keyboard.logic.CursorSpeed
 import app.tecla.keyboard.logic.RepeatTiming
+import app.tecla.keyboard.model.LetterLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,6 +23,8 @@ class KeyboardSettingsTest {
         assertTrue(default.autoCaps && default.numbersPage && default.cornerSwipes)
         assertFalse(default.autoCapsTapTurnsOff)
         assertEquals(16, default.cornerSwipeDp)
+        assertTrue(default.navigationCorners)
+        assertEquals(LetterLayout.QWERTY, default.letterLayout)
         assertTrue(default.keyRepeat && default.deleteRepeat)
         assertEquals(RepeatTiming.DEFAULT, default.repeatTiming)
         assertTrue(default.deleteSwipes && default.deleteSwipeRepeat)
@@ -55,6 +58,13 @@ class KeyboardSettingsTest {
         assertTrue(s.autoCapsTapTurnsOff)
         assertEquals(50L, s.repeatTiming.keyIntervalMs)
         assertEquals(10L, s.repeatTiming.deleteFastIntervalMs)
+    }
+
+    @Test
+    fun `every keyboard layout can be picked`() {
+        assertEquals(LetterLayout.entries.map { it.label }, SettingsSpec.LETTER_LAYOUT.options.map { it.label })
+        for (layout in LetterLayout.entries) assertEquals(layout, read("letter_layout" to layout.name).letterLayout)
+        assertEquals(LetterLayout.QWERTY, read("letter_layout" to "NOT_A_LAYOUT").letterLayout)
     }
 
     @Test

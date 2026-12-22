@@ -13,10 +13,13 @@ All notable changes to this project are documented here. The format follows
   - Look: theme (blackout, dark, light, or follow the system), key height
     (separately for landscape), key text size, the magnified key preview,
     corner symbols on letters, and words on the return key.
+  - Layout: the keyboard layout, one of QWERTY, QWERTZ, AZERTY, Dvorak,
+    Colemak, Colemak-DH and Workman. Numbers, symbols and accents stay in the
+    same spots on every layout.
   - Typing: vibration on key press, auto-capitalization, what tapping shift
     does after auto-capitalization (caps lock, or off like the iPhone), the
-    number pad in number fields, and corner swipes on letters and how far to
-    swipe.
+    number pad in number fields, corner swipes on letters and how far to
+    swipe, and the ctrl and return keys' corners.
   - Hold to repeat: on/off for keys and for delete, how long to hold before
     repeating, repeat speeds, delete's top speed and when it speeds up.
   - Delete swipes: on/off, swipe distance, repeating while held, and the pace
@@ -26,6 +29,8 @@ All notable changes to this project are documented here. The format follows
   - Fn: holding it for the keyboard picker, and how long to hold.
   - Emoji: how many recent emoji to keep, and clearing them.
   - Reset all settings.
+- Home / End on the ctrl key's top-left / top-right corners, and Page Up /
+  Page Down on the return key's top-left / bottom-left corners.
 - Holding a letter, number or symbol keeps typing it until you let go: after
   400ms, about 30 a second. Holding on an accent corner repeats the accent
   mark itself (^^^^), and holding on a symbol corner repeats the symbol.
@@ -53,6 +58,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 - tecla is now licensed under the GNU GPL v3 or later (GPL-3.0-or-later), copyright Kayf.
+- Delete swipes use the corners, like the letter keys: top-left deletes a
+  word back, top-right a word forward, bottom-left back to the line start
+  and bottom-right a letter forward.
+- The keyboard corner on the Fn key opens the keyboard picker instead of
+  jumping straight to the next keyboard.
 - Targets Android 17 (API 37). Builds with Android Gradle Plugin 9.5.1
   (built-in Kotlin), Gradle 9.9.0 and ktlint Gradle plugin 14.2.0.
 - On Android 15 and later the keyboard fills the area behind the navigation

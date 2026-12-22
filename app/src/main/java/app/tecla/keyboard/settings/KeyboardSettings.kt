@@ -1,6 +1,7 @@
 package app.tecla.keyboard.settings
 
 import app.tecla.keyboard.logic.RepeatTiming
+import app.tecla.keyboard.model.LetterLayout
 
 enum class ThemeChoice { BLACKOUT, DARK, LIGHT, SYSTEM }
 
@@ -16,12 +17,14 @@ data class KeyboardSettings(
     val keyPreview: Boolean,
     val cornerHints: Boolean,
     val enterLabels: Boolean,
+    val letterLayout: LetterLayout,
     val haptics: Boolean,
     val autoCaps: Boolean,
     val autoCapsTapTurnsOff: Boolean,
     val numbersPage: Boolean,
     val cornerSwipes: Boolean,
     val cornerSwipeDp: Int,
+    val navigationCorners: Boolean,
     val keyRepeat: Boolean,
     val deleteRepeat: Boolean,
     val repeatTiming: RepeatTiming,
@@ -49,12 +52,14 @@ data class KeyboardSettings(
                 keyPreview = KEY_PREVIEW.read(source),
                 cornerHints = CORNER_HINTS.read(source),
                 enterLabels = ENTER_LABELS.read(source),
+                letterLayout = LetterLayout.fromName(LETTER_LAYOUT.read(source)),
                 haptics = HAPTICS.read(source),
                 autoCaps = AUTO_CAPS.read(source),
                 autoCapsTapTurnsOff = SHIFT_AFTER_AUTO_CAPS.read(source) == "off",
                 numbersPage = NUMBERS_PAGE.read(source),
                 cornerSwipes = CORNER_SWIPES.read(source),
                 cornerSwipeDp = CORNER_SWIPE_DISTANCE.read(source),
+                navigationCorners = NAVIGATION_CORNERS.read(source),
                 keyRepeat = KEY_REPEAT.read(source),
                 deleteRepeat = DELETE_REPEAT.read(source),
                 repeatTiming = RepeatTiming(

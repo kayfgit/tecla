@@ -1,6 +1,7 @@
 package app.tecla.keyboard.settings
 
 import app.tecla.keyboard.logic.CursorSpeed
+import app.tecla.keyboard.model.LetterLayout
 
 /** Where saved settings are read from: SharedPreferences in the app, a plain map in tests. */
 interface SettingsSource {
@@ -91,6 +92,15 @@ object SettingsSpec {
     val ENTER_LABELS =
         Toggle("enter_labels", "Words on the return key", "Show go, search, send, done, next or previous instead of the arrow", true)
 
+    // ------------------------------------------------------------ layout
+    val LETTER_LAYOUT = Choice(
+        "letter_layout",
+        "Keyboard layout",
+        "Where the letters are; numbers, symbols and accents stay in the same spots",
+        default = LetterLayout.QWERTY.name,
+        options = LetterLayout.entries.map { Option(it.name, it.label) }
+    )
+
     // ------------------------------------------------------------ typing
     val HAPTICS =
         Toggle(
@@ -127,6 +137,13 @@ object SettingsSpec {
         "dp"
     )
 
+    val NAVIGATION_CORNERS = Toggle(
+        "navigation_corners",
+        "Corner swipes on ctrl and return",
+        "Swipe ctrl to its top corners for Home and End, and return to its left corners for Page Up and Page Down",
+        true
+    )
+
     // ------------------------------------------------------------ hold to repeat
     val KEY_REPEAT = Toggle("key_repeat", "Hold keys to repeat", "Holding a letter, number, symbol, accent or arrow keeps typing it", true)
     val KEY_REPEAT_DELAY =
@@ -155,7 +172,7 @@ object SettingsSpec {
     val DELETE_SWIPES = Toggle(
         "delete_swipes",
         "Delete swipes",
-        "Swipe delete left / right for words, up for a letter forwards, down for the line",
+        "Swipe delete to its top corners for words, bottom-left for the line, bottom-right for a letter forwards",
         true
     )
     val DELETE_SWIPE_DISTANCE =
@@ -239,7 +256,11 @@ object SettingsSpec {
 
     val sections = listOf(
         Section("Look", listOf(THEME, KEY_HEIGHT, KEY_HEIGHT_LANDSCAPE, LABEL_SIZE, KEY_PREVIEW, CORNER_HINTS, ENTER_LABELS)),
-        Section("Typing", listOf(HAPTICS, AUTO_CAPS, SHIFT_AFTER_AUTO_CAPS, NUMBERS_PAGE, CORNER_SWIPES, CORNER_SWIPE_DISTANCE)),
+        Section("Layout", listOf(LETTER_LAYOUT)),
+        Section(
+            "Typing",
+            listOf(HAPTICS, AUTO_CAPS, SHIFT_AFTER_AUTO_CAPS, NUMBERS_PAGE, CORNER_SWIPES, CORNER_SWIPE_DISTANCE, NAVIGATION_CORNERS)
+        ),
         Section(
             "Hold to repeat",
             listOf(
