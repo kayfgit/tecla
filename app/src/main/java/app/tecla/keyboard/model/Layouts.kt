@@ -112,7 +112,9 @@ data class Key(
     val label: String,
     val width: Float = 1f,
     val style: KeyStyle = KeyStyle.CHARACTER,
-    val corners: Map<Corner, KeyAction> = emptyMap()
+    val corners: Map<Corner, KeyAction> = emptyMap(),
+    /** The letter QWERTY has in this spot, for things that belong to the spot (corners, edit keys). */
+    val spot: Char? = null
 )
 
 /**
@@ -203,8 +205,8 @@ object Layouts {
     private fun letterKeys(layout: LetterLayout, row: Int, width: Float): List<Key> {
         val qwerty = LetterLayout.QWERTY.rows[row]
         return layout.rows[row].mapIndexed { i, c ->
-            val corners = qwerty.getOrNull(i)?.let { letterCorners[it] }.orEmpty()
-            Key(KeyAction.Text(c.toString()), c.toString(), width, corners = corners)
+            val spot = qwerty.getOrNull(i)
+            Key(KeyAction.Text(c.toString()), c.toString(), width, corners = letterCorners[spot].orEmpty(), spot = spot)
         }
     }
 
