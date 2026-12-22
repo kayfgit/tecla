@@ -48,4 +48,16 @@ class ModifierLatchTest {
         ctrl.onRelease(tapped = false)
         assertFalse(ctrl.isOn)
     }
+
+    @Test
+    fun `with holding off, only a tap works and typing while holding leaves nothing behind`() {
+        ctrl.holdWorks = false
+        ctrl.onPress()
+        assertFalse(ctrl.consume())
+        ctrl.onRelease(tapped = true)
+        assertFalse(ctrl.isOn)
+        tap()
+        assertTrue(ctrl.consume())
+        assertFalse(ctrl.isOn)
+    }
 }

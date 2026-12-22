@@ -9,7 +9,10 @@ class ModifierLatch {
     private var usedWhileHeld = false
     private var latched = false
 
-    val isOn: Boolean get() = held || latched
+    /** Whether holding works; if not, only a tap before the other key does. */
+    var holdWorks = true
+
+    val isOn: Boolean get() = (held && holdWorks) || latched
 
     fun onPress() {
         held = true
@@ -30,7 +33,8 @@ class ModifierLatch {
     /** Another key is being pressed: returns whether the modifier applies to it, and uses up a tapped one. */
     fun consume(): Boolean {
         val on = isOn
-        if (held) usedWhileHeld = true else latched = false
+        if (held) usedWhileHeld = true
+        if (!held || !holdWorks) latched = false
         return on
     }
 
