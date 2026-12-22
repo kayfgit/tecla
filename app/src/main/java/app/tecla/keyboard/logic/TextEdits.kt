@@ -2,9 +2,28 @@ package app.tecla.keyboard.logic
 
 /** Pure text rules used by the delete key and the space bar. */
 object TextEdits {
-    private fun isWordChar(c: Char) = c.isLetterOrDigit() || c == '_' || c == '\'' || c == '’'
+    /**
+     * Whether the character at [i] belongs to a word. Combining marks (accents, Hindi vowel signs)
+     * and zero-width joiners go with the character they attach to, so they never split a word or an emoji.
+     */
+    private fun isWordChar(text: CharSequence, i: Int): Boolean {
+        var base = i
+        while (base > 0 && attachesToPrevious(text[base])) base--
+        val c = text[base]
+        return c.isLetterOrDigit() || c == '_' || c == '\'' || c == '’' || attachesToPrevious(c)
+    }
 
-    private fun isInlineSpace(c: Char) = c == ' ' || c == '\t'
+    private fun attachesToPrevious(c: Char) = c == ZERO_WIDTH_JOINER ||
+        c == ZERO_WIDTH_NON_JOINER ||
+        c.category == CharCategory.NON_SPACING_MARK ||
+        c.category == CharCategory.COMBINING_SPACING_MARK ||
+        c.category == CharCategory.ENCLOSING_MARK
+
+    /** Any space except a line break, including non-breaking and full-width spaces. */
+    private fun isInlineSpace(c: Char) = c != '\n' && c.isWhitespace()
+
+    private const val ZERO_WIDTH_NON_JOINER = '\u200c'
+    private const val ZERO_WIDTH_JOINER = '\u200d'
 
     /**
      * Characters to delete for one "delete word backwards" (like Ctrl+Backspace):
@@ -17,8 +36,8 @@ object TextEdits {
         var i = end
         while (i > 0 && isInlineSpace(text[i - 1])) i--
         if (i > 0 && text[i - 1] != '\n') {
-            val word = isWordChar(text[i - 1])
-            while (i > 0 && !text[i - 1].isWhitespace() && isWordChar(text[i - 1]) == word) i--
+            val word = isWordChar(text, i - 1)
+            while (i > 0 && !text[i - 1].isWhitespace() && isWordChar(text, i - 1) == word) i--
         }
         return end - i
     }
@@ -30,8 +49,8 @@ object TextEdits {
         var i = 0
         while (i < text.length && isInlineSpace(text[i])) i++
         if (i < text.length && text[i] != '\n') {
-            val word = isWordChar(text[i])
-            while (i < text.length && !text[i].isWhitespace() && isWordChar(text[i]) == word) i++
+            val word = isWordChar(text, i)
+            while (i < text.length && !text[i].isWhitespace() && isWordChar(text, i) == word) i++
         }
         return i
     }

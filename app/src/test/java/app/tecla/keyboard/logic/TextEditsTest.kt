@@ -78,4 +78,28 @@ class TextEditsTest {
     fun `line before at a line start deletes the break`() {
         assertEquals(1, TextEdits.lineLengthBefore("first\n"))
     }
+
+    @Test
+    fun `word deletes treat every kind of space like a space`() {
+        for (space in listOf("\u00a0", "\u202f", "\u3000")) {
+            assertEquals(4, TextEdits.wordLengthBefore("a 100$space"))
+            assertEquals(3, TextEdits.wordLengthAfter("${space}km more"))
+        }
+    }
+
+    @Test
+    fun `words with combining marks are deleted whole`() {
+        for (word in listOf("cafe\u0301", "हिन्दी", "می\u200cخواهم")) {
+            assertEquals(word.length, TextEdits.wordLengthBefore("x $word"))
+            assertEquals(word.length, TextEdits.wordLengthAfter("$word x"))
+        }
+    }
+
+    @Test
+    fun `emoji are never cut in the middle`() {
+        for (emoji in listOf("❤\ufe0f", "👩\u200d💻", "👍🏽")) {
+            assertEquals(emoji.length, TextEdits.wordLengthBefore("hi$emoji"))
+            assertEquals(emoji.length, TextEdits.wordLengthAfter("${emoji}hi"))
+        }
+    }
 }
