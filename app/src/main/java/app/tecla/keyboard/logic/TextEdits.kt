@@ -13,6 +13,15 @@ object TextEdits {
         return c.isLetterOrDigit() || c == '_' || c == '\'' || c == '’' || attachesToPrevious(c)
     }
 
+    /** The word touching the cursor at [cursor], on either side; empty if there is none. */
+    fun wordAround(text: CharSequence, cursor: Int): IntRange {
+        var from = cursor
+        while (from > 0 && !text[from - 1].isWhitespace() && isWordChar(text, from - 1)) from--
+        var to = cursor
+        while (to < text.length && !text[to].isWhitespace() && isWordChar(text, to)) to++
+        return from until to
+    }
+
     private fun attachesToPrevious(c: Char) = c == ZERO_WIDTH_JOINER ||
         c == ZERO_WIDTH_NON_JOINER ||
         c.category == CharCategory.NON_SPACING_MARK ||
