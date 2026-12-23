@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Ready-made installers: each version is published on the releases page, signed,
+  so Tecla can be installed and updated without building it.
 - Swipe typing: slide a finger through the letters of a word and lift it at the
   end. A line follows the finger and the word shows above the keys as it forms.
   - Spaces, capitals, accents and apostrophes come by themselves.
@@ -125,6 +127,8 @@ All notable changes to this project are documented here. The format follows
   Before, quick triple taps left caps lock on.
 
 ### Changed
+- New logo: a plain black key on grey, the look the icon already had with dark
+  themed icons.
 - The word lists grew from 12,000 to 30,000 words per language, now with short
   words such as "to". Learning and languages have their own settings page.
 - Tapping space after a finished word no longer adds a second space.
