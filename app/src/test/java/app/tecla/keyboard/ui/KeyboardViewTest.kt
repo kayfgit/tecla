@@ -7,10 +7,14 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import app.tecla.keyboard.logic.DeleteOp
+import app.tecla.keyboard.model.Box
 import app.tecla.keyboard.model.EditCommand
+import app.tecla.keyboard.model.EditPanel
+import app.tecla.keyboard.model.EditSlot
 import app.tecla.keyboard.model.KeyAction
 import app.tecla.keyboard.model.KeyboardGeometry
 import app.tecla.keyboard.model.Layouts
+import app.tecla.keyboard.model.PanelItem
 import app.tecla.keyboard.settings.KeyboardSettings
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -47,6 +51,9 @@ class KeyboardViewTest {
         override fun onCursorMove(dx: Int, dy: Int, selecting: Boolean) = Unit
         override fun onEditCommand(command: EditCommand, selecting: Boolean) {
             events += command.name + if (selecting) " selecting" else ""
+        }
+        override fun onPasteClip(index: Int) {
+            events += "paste $index"
         }
         override fun onPull() = pullWords
         override fun onPullPicked(word: String) {
@@ -216,22 +223,32 @@ class KeyboardViewTest {
         assertEquals(listOf("Space"), events)
     }
 
-    @Test
-    fun `keys become edit keys while space moves the cursor`() {
-        down(0, KeyAction.Space)
-        swipe(0, 20f, 0f)
-        for (k in listOf(key('s'), key('c'), KeyAction.Shift, key('l'), KeyAction.Delete)) {
-            down(1, k)
-            up(1)
-        }
-        up(0)
-        down(0, key('c'))
-        up(0)
-        assertEquals(listOf("GROW", "COPY selecting", "LINE_END selecting", "Delete", "c"), events)
+    /** Taps a button on the edit panel, by where it is on the default layout. */
+    private fun tapPanel(finger: Int, item: PanelItem, clips: Int = 0) {
+        val bounds = Box(3 * density, view.keysTop + 4 * density, view.width - 3 * density, view.height - 6 * density)
+        val cell = EditPanel(bounds, 54 * density, EditSlot.DEFAULTS, true, clips).cells.first { it.item == item }.box
+        fingers[finger] = cell.centerX to cell.centerY
+        send(MotionEvent.ACTION_POINTER_DOWN, finger)
+        up(finger)
     }
 
     @Test
-    fun `with edit keys off, any second finger selects`() {
+    fun `holding space opens the edit panel`() {
+        view.setState(KeyboardState(clips = listOf("a", "b")))
+        down(0, KeyAction.Space)
+        swipe(0, 20f, 0f)
+        for (c in listOf(EditCommand.GROW, EditCommand.COPY, EditCommand.SELECT, EditCommand.UNDO, EditCommand.DELETE)) {
+            tapPanel(1, PanelItem.Command(c), clips = 2)
+        }
+        tapPanel(1, PanelItem.Clip(1), clips = 2)
+        up(0)
+        down(0, key('c'))
+        up(0)
+        assertEquals(listOf("GROW", "COPY selecting", "UNDO selecting", "Delete", "paste 1", "c"), events)
+    }
+
+    @Test
+    fun `with the edit panel off, any second finger selects`() {
         view.setSettings(KeyboardSettings.DEFAULT.copy(editKeys = false))
         down(0, KeyAction.Space)
         swipe(0, 20f, 0f)

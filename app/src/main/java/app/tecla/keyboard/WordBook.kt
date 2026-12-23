@@ -23,41 +23,34 @@ class WordBook private constructor(private val context: Context) {
     }
     private val memory: WordMemory get() = loading.get()
     private var changed = false
-    private var languages: List<String> = emptyList()
-    private var starter: Future<Lexicon?>? = null
+
+    /** The languages being offered, and whether the phone is set to each. */
+    private var languages: Map<String, Boolean> = emptyMap()
+    private var starter: Future<List<Lexicon>>? = null
 
     val learned: Map<String, Int> get() = memory.known
 
-    /** The starter words, waiting for them if they are still being read. */
-    val lexicon: Lexicon? get() = starter?.get()
+    /** The starter words of each language, waiting for them if they are still being read. */
+    val lexicons: List<Lexicon> get() = starter?.get().orEmpty()
 
-    /** Loads the starter words for a setting: "phone" (the phone's languages), "none" or a language code. */
-    fun setStarter(choice: String) {
-        val wanted = when (choice) {
-            "none" -> emptyList()
-            "phone" -> phoneLanguages()
-            else -> listOf(choice)
-        }.filter { it in LANGUAGES }
-        if (wanted == languages && starter != null) return
+    /** Loads the starter words of these languages (by code, like "pt"). */
+    fun setLanguages(codes: Collection<String>) {
+        val phone = phoneLanguages()
+        val wanted = codes.associateWith { it in phone }
+        if (wanted == languages) return
         languages = wanted
-        starter = io.submit<Lexicon?> { runCatching { read(wanted) }.getOrNull() }
+        starter = io.submit<List<Lexicon>> {
+            wanted.mapNotNull { (code, home) -> runCatching { Lexicon(read(code), home) }.getOrNull() }
+        }
     }
 
     private fun phoneLanguages(): List<String> {
         val locales = Resources.getSystem().configuration.locales
-        return (0 until locales.size()).map { locales[it].language }.distinct()
+        return (0 until locales.size()).map { locales[it].language }
     }
 
-    /** With several languages, their words take turns so each keeps its most common ones near the top. */
-    private fun read(languages: List<String>): Lexicon? {
-        if (languages.isEmpty()) return null
-        val lists = languages.map { code ->
-            context.assets.open("words/$code.txt").bufferedReader().useLines { lines -> lines.filter { it.isNotEmpty() }.toList() }
-        }
-        val words = LinkedHashSet<String>()
-        for (i in 0 until lists.maxOf { it.size }) for (list in lists) list.getOrNull(i)?.let { words += it }
-        return Lexicon(words.toList())
-    }
+    private fun read(code: String): List<String> =
+        context.assets.open("words/$code.txt").bufferedReader().useLines { lines -> lines.filter { it.isNotEmpty() }.toList() }
 
     fun learn(word: String, times: Int = 1) {
         memory.learn(word, times)
@@ -86,8 +79,6 @@ class WordBook private constructor(private val context: Context) {
     }
 
     companion object {
-        val LANGUAGES = listOf("en", "es", "fr", "it", "pt")
-
         // Holds the application context, which lives as long as the app does.
         @SuppressLint("StaticFieldLeak")
         private var instance: WordBook? = null

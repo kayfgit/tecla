@@ -113,7 +113,7 @@ data class Key(
     val width: Float = 1f,
     val style: KeyStyle = KeyStyle.CHARACTER,
     val corners: Map<Corner, KeyAction> = emptyMap(),
-    /** The letter QWERTY has in this spot, for things that belong to the spot (corners, edit keys). */
+    /** The letter QWERTY has in this spot, for things that belong to the spot (corners). */
     val spot: Char? = null
 )
 

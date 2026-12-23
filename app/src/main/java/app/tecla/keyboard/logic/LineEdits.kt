@@ -10,7 +10,7 @@ data class TextChange(val from: Int, val to: Int, val replacement: String, val s
     fun applyTo(text: String): String = text.replaceRange(from, to, replacement)
 }
 
-/** Whole-line and case edits for the edit keys. Each returns null when there is nothing to do. */
+/** Whole-line and case edits for the edit panel. Each returns null when there is nothing to do. */
 object LineEdits {
     /** The lines the selection touches, without the last line break. */
     fun lines(t: EditorText): IntRange {

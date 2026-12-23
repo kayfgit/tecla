@@ -7,7 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PullTest {
-    private fun lexicon(language: String) = Lexicon(File("src/main/assets/words/$language.txt").readLines().filter { it.isNotEmpty() })
+    private fun lexicon(language: String, home: Boolean = false) =
+        Lexicon(File("src/main/assets/words/$language.txt").readLines().filter { it.isNotEmpty() }, home)
     private val english = lexicon("en")
 
     private fun pull(
@@ -15,7 +16,12 @@ class PullTest {
         lexicon: Lexicon? = english,
         nearby: List<String> = emptyList(),
         learned: Map<String, Int> = emptyMap()
-    ) = Pull.candidates(typed, nearby, learned, lexicon, limit = 5)
+    ) = Pull.candidates(typed, nearby, learned, listOfNotNull(lexicon), limit = 5)
+
+    private val everyLanguage by lazy { listOf("en", "es", "fr", "it", "pt").map { lexicon(it, home = it == "en") } }
+
+    private fun mixed(typed: String, text: String = "") =
+        Pull.candidates(typed, Pull.nearbyWords(text, text.length + 1), emptyMap(), everyLanguage, limit = 5)
 
     @Test
     fun `finishes a word from its beginning`() {
@@ -38,6 +44,28 @@ class PullTest {
         assertEquals("você", pull("voce", portuguese).first())
         assertEquals("não", pull("nao", portuguese).first())
         assertEquals("también", pull("tambien", lexicon("es")).first())
+    }
+
+    @Test
+    fun `with every language on and an English phone, accents still come back`() {
+        assertEquals("você", mixed("voce").first())
+        assertEquals("não", mixed("nao").first())
+        assertEquals("también", mixed("tambien").first())
+        assertEquals("était", mixed("etait").first())
+    }
+
+    @Test
+    fun `an English word does not turn into another language`() {
+        assertEquals("they", mixed("the").first())
+        assertEquals("keyboard", mixed("keyb").first())
+    }
+
+    @Test
+    fun `the language of the text around decides`() {
+        val portuguese = "amanhã eu quero falar com você sobre isso"
+        assertEquals("obrigado", mixed("obr", portuguese).first())
+        assertEquals("through", mixed("thr", "I need to talk with you about this").first())
+        assertTrue(mixed("pod", portuguese).first() in listOf("pode", "podem", "poder"))
     }
 
     @Test

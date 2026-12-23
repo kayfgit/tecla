@@ -2,6 +2,7 @@ package app.tecla.keyboard.settings
 
 import app.tecla.keyboard.logic.CursorSpeed
 import app.tecla.keyboard.model.EditCommand
+import app.tecla.keyboard.model.EditSlot
 import app.tecla.keyboard.model.LetterLayout
 
 /** Where saved settings are read from: SharedPreferences in the app, a plain map in tests. */
@@ -271,46 +272,38 @@ object SettingsSpec {
         "Remember the words you type, only on this phone. Never in passwords or private fields, and never anything with digits",
         true
     )
-    val STARTER_WORDS = Choice(
-        "starter_words",
-        "Starter words",
-        "Common words to finish before the keyboard knows yours",
-        default = "phone",
-        options = listOf(
-            Option("phone", "Same languages as the phone"),
-            Option("en", "English"),
-            Option("es", "Spanish"),
-            Option("fr", "French"),
-            Option("it", "Italian"),
-            Option("pt", "Portuguese"),
-            Option("none", "None, only words I type")
-        )
-    )
 
-    // ------------------------------------------------------------ edit keys
+    /** The languages with starter words, by code. Mixing them is fine: the ones being written come first. */
+    val WORD_LANGUAGES: Map<String, Toggle> =
+        listOf("en" to "English", "es" to "Spanish", "fr" to "French", "it" to "Italian", "pt" to "Portuguese").associate { (code, name) ->
+            code to Toggle("words_$code", "$name words", "Offer common $name words. The languages you write in come first", true)
+        }
+
+    // ------------------------------------------------------------ edit panel
     val EDIT_KEYS = Toggle(
         "edit_keys",
-        "Edit keys while moving the cursor",
-        "While you hold space, the other keys copy, paste, undo and more. Off: any key starts or stops selecting",
+        "Edit panel while moving the cursor",
+        "While you hold space, the keys turn into buttons to copy, paste, undo and more. " +
+            "Off: a second finger starts or stops selecting",
         true
     )
     val CLIP_COUNT = Slider(
         "clip_count",
-        "Recent copies kept",
-        "How many copied texts to keep for pasting, in memory only (0 turns it off). Passwords marked as sensitive are skipped",
-        10,
+        "Recent copies shown",
+        "How many copied texts to show on the edit panel, kept in memory only (0 turns it off). Passwords marked as sensitive are skipped",
+        4,
         0,
-        10,
+        6,
         "copies"
     )
 
-    /** What each spot does while space is held, named by the letter QWERTY has there. */
-    val EDIT_COMMANDS: Map<Char, Choice> = EditCommand.DEFAULTS.mapValues { (spot, command) ->
+    /** What each button on the edit panel does. */
+    val EDIT_COMMANDS: Map<EditSlot, Choice> = EditSlot.entries.associateWith { slot ->
         Choice(
-            "edit_key_$spot",
-            "Edit key ${spot.uppercase()}",
-            "What this spot (${spot.uppercase()} on QWERTY) does while space is held",
-            default = command.name,
+            "edit_${slot.id}",
+            slot.title,
+            "What this button on the edit panel does",
+            default = slot.default.name,
             options = EditCommand.entries.map { Option(it.name, it.title) }
         )
     }
@@ -366,10 +359,10 @@ object SettingsSpec {
         Section(
             "Finish words",
             "Swipe up on space to complete, accent or fix a word",
-            listOf(PULL, PULL_DISTANCE, PULL_CHOICES, PULL_SPACE, LEARN_WORDS, STARTER_WORDS)
+            listOf(PULL, PULL_DISTANCE, PULL_CHOICES, PULL_SPACE, LEARN_WORDS) + WORD_LANGUAGES.values
         ),
         Section(
-            "Edit keys and copies",
+            "Edit panel",
             "Hold space to copy, paste, undo, move lines…",
             listOf(EDIT_KEYS, CLIP_COUNT) + EDIT_COMMANDS.values
         ),

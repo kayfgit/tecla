@@ -148,7 +148,7 @@ class TeclaImeServiceTest {
     }
 
     @Test
-    fun `undo from the edit keys never reaches a terminal`() {
+    fun `undo from the edit panel never reaches a terminal`() {
         open(InputType.TYPE_NULL)
         service.onEditCommand(EditCommand.UNDO, false)
         assertEquals(emptyList<String>(), sent)

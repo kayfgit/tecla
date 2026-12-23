@@ -2,6 +2,7 @@ package app.tecla.keyboard.settings
 
 import app.tecla.keyboard.logic.RepeatTiming
 import app.tecla.keyboard.model.EditCommand
+import app.tecla.keyboard.model.EditSlot
 import app.tecla.keyboard.model.LetterLayout
 
 enum class ThemeChoice { BLACKOUT, DARK, LIGHT, SYSTEM }
@@ -45,11 +46,12 @@ data class KeyboardSettings(
     val pullChoices: Int,
     val pullSpace: Boolean,
     val learnWords: Boolean,
-    val starterWords: String,
+    /** Codes of the languages whose common words are offered. */
+    val wordLanguages: Set<String>,
     val editKeys: Boolean,
     val clipCount: Int,
-    /** What each spot does while space is held, by the letter QWERTY has there. */
-    val editCommands: Map<Char, EditCommand>,
+    /** What each button on the edit panel does. */
+    val editCommands: Map<EditSlot, EditCommand>,
     val ctrlHold: Boolean,
     val shortcutShift: Boolean,
     val fnLongPress: Boolean,
@@ -100,7 +102,7 @@ data class KeyboardSettings(
                 pullChoices = PULL_CHOICES.read(source),
                 pullSpace = PULL_SPACE.read(source),
                 learnWords = LEARN_WORDS.read(source),
-                starterWords = STARTER_WORDS.read(source),
+                wordLanguages = WORD_LANGUAGES.filterValues { it.read(source) }.keys,
                 editKeys = EDIT_KEYS.read(source),
                 clipCount = CLIP_COUNT.read(source),
                 editCommands = EDIT_COMMANDS.mapValues { (_, setting) -> EditCommand.valueOf(setting.read(source)) },

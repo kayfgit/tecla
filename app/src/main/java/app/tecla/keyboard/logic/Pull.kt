@@ -5,8 +5,8 @@ import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
-/** Words with their most common ones first, prepared for matching. */
-class Lexicon(val words: List<String>) {
+/** The words of one language, most common first, prepared for matching. [home] is whether the phone is set to it. */
+class Lexicon(val words: List<String>, val home: Boolean = false) {
     val folded: List<String> = words.map { Pull.fold(it) }
 }
 
@@ -30,24 +30,33 @@ object Pull {
 
     /**
      * The best [limit] words for [typed]. [nearby] are the words already in the text, closest first;
-     * [learned] are the user's own words with their counts; [lexicon] is the starter list, if any.
+     * [learned] are the user's own words with their counts; [lexicons] are the
+     * starter lists, one per language; words of the languages the user writes in come first.
      */
-    fun candidates(typed: String, nearby: List<String>, learned: Map<String, Int>, lexicon: Lexicon?, limit: Int): List<String> {
+    fun candidates(typed: String, nearby: List<String>, learned: Map<String, Int>, lexicons: List<Lexicon>, limit: Int): List<String> {
         val query = fold(typed)
         if (query.isEmpty()) return emptyList()
         val scores = HashMap<String, Float>()
 
-        fun offer(word: String, folded: String, usage: Float) {
+        fun offer(word: String, folded: String, usage: Float, accents: Float = ACCENTS) {
+            // Every kind of match starts with the first letter typed, or the second if they were swapped.
+            if (folded.isEmpty() || (folded[0] != query[0] && folded[0] != query.getOrNull(1))) return
             if (word == typed || (word.equals(typed, ignoreCase = true) && word.none { it.isUpperCase() })) return
-            val match = match(query, folded)
+            val match = if (folded == query) accents else match(query, folded)
             if (match <= 0f) return
             val score = match + usage
             if (score > (scores[word] ?: 0f)) scores[word] = score
         }
 
-        lexicon?.let { lex ->
+        val fits = languageFits(lexicons, nearby, learned)
+        val lower = typed.lowercase()
+        val bestKnowing = lexicons.indices.filter { lower in lexicons[it].words }.maxOfOrNull { fits[it] } ?: -1f
+        lexicons.forEachIndexed { l, lex ->
             val scale = MAX_USAGE / ln(lex.words.size + 1f)
-            for (i in lex.words.indices) offer(lex.words[i], lex.folded[i], MAX_USAGE - scale * ln(i + 1f))
+            val top = MAX_USAGE - OTHER_LANGUAGE * (1 - fits[l])
+            // What was typed is already a word in a likelier language: "the" does not become French "thé".
+            val accents = if (bestKnowing > fits[l]) FOREIGN_ACCENTS else ACCENTS
+            for (i in lex.words.indices) offer(lex.words[i], lex.folded[i], top - scale * ln(i + 1f), accents)
         }
         for ((word, count) in learned) offer(word, fold(word), minOf(MAX_USAGE + 40f, 130f + 15f * ln(count.toFloat())))
         nearby.distinct().forEachIndexed { i, word -> offer(word, fold(word), maxOf(150f, 210f - i)) }
@@ -59,10 +68,24 @@ object Pull {
             .take(limit)
     }
 
+    /**
+     * How likely each language is right now, from 0 to 1: from the words around the cursor, the words
+     * the user has typed before and the languages of the phone.
+     */
+    private fun languageFits(lexicons: List<Lexicon>, nearby: List<String>, learned: Map<String, Int>): List<Float> {
+        val near = nearby.take(NEARBY_WORDS).mapTo(HashSet()) { it.lowercase() }
+        val scores = lexicons.map { lex ->
+            val nearHits = lex.words.count { it in near }
+            val learnedHits = lex.words.count { it in learned }
+            nearHits + minOf(5f, learnedHits / 10f) + if (lex.home) 2f else 0f
+        }
+        val best = scores.maxOrNull() ?: 0f
+        return scores.map { if (best == 0f) 1f else it / best }
+    }
+
     /** How well [query] fits [word] (both folded), or 0 if it does not. */
     private fun match(query: String, word: String): Float {
         if (word.isEmpty() || query.length > word.length + 1) return 0f
-        if (word == query) return 1000f
         if (word.startsWith(query)) return 600f
         if (query.length >= 3 && abs(word.length - query.length) <= 1) {
             if (isSwap(query, word)) return 640f
@@ -134,4 +157,12 @@ object Pull {
 
     /** The most a word's frequency can add to its score: less than the gap between kinds of match. */
     private const val MAX_USAGE = 200f
+
+    /** The score of a word that only lacks its accents, and of one from a less likely language. */
+    private const val ACCENTS = 1000f
+    private const val FOREIGN_ACCENTS = 450f
+
+    /** How far words of an unlikely language move back. */
+    private const val OTHER_LANGUAGE = 150f
+    private const val NEARBY_WORDS = 60
 }

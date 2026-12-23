@@ -10,6 +10,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -17,7 +18,9 @@ import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.graphics.ColorUtils
+import app.tecla.keyboard.R
 import app.tecla.keyboard.logic.DeleteGestureTracker
 import app.tecla.keyboard.logic.DeleteOp
 import app.tecla.keyboard.logic.Pull
@@ -28,11 +31,13 @@ import app.tecla.keyboard.logic.cornerOf
 import app.tecla.keyboard.model.Box
 import app.tecla.keyboard.model.Corner
 import app.tecla.keyboard.model.EditCommand
+import app.tecla.keyboard.model.EditPanel
 import app.tecla.keyboard.model.Key
 import app.tecla.keyboard.model.KeyAction
 import app.tecla.keyboard.model.KeyStyle
 import app.tecla.keyboard.model.KeyboardGeometry
 import app.tecla.keyboard.model.KeyboardPage
+import app.tecla.keyboard.model.PanelItem
 import app.tecla.keyboard.model.PlacedKey
 import app.tecla.keyboard.model.cornerLabel
 import app.tecla.keyboard.model.heldAction
@@ -61,8 +66,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         fun onShowKeyboardPicker()
         fun onCursorMove(dx: Int, dy: Int, selecting: Boolean)
 
-        /** An edit key was pressed while space is held; [selecting] is whether moving extends the selection. */
+        /** A button on the edit panel was pressed; [selecting] is whether moving extends the selection. */
         fun onEditCommand(command: EditCommand, selecting: Boolean)
+
+        /** A recent copy was tapped on the edit panel (0 = the latest). */
+        fun onPasteClip(index: Int)
 
         /** Space was pulled up: returns the words that could finish the current one, best first. */
         fun onPull(): List<String>
@@ -110,6 +118,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private val textBounds = Rect()
     private val rect = RectF()
     private val path = Path()
+    private val labelBox = RectF()
+    private val icons = HashMap<EditCommand, Drawable>()
 
     fun setTheme(newTheme: KeyboardTheme) {
         if (theme != newTheme) {
@@ -155,6 +165,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         fillPaint.color = theme.background
         canvas.drawRect(0f, previewSpace, width.toFloat(), height.toFloat(), fillPaint)
         val cursorMode = pointers.values.any { it.mode == Mode.CURSOR }
+        if (cursorMode && settings.editKeys) {
+            drawPanel(canvas)
+            return
+        }
         for (pk in geometry().keys) drawKey(canvas, pk, cursorMode)
         for (p in pointers.values) {
             val held = p.mode == Mode.PRESS || p.mode == Mode.KEY_REPEAT
@@ -204,45 +218,83 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         drawLabel(canvas, shown, box.centerX(), box.centerY(), size * scale, color)
     }
 
-    /** What [key] does while space is held, or null if it has no edit command. */
-    private fun editCommand(key: Key): EditCommand? {
-        if (!settings.editKeys) return null
-        if (key.action == KeyAction.Shift) return EditCommand.SELECT.takeIf { settings.twoFingerSelect }
-        return key.spot?.let { settings.editCommands[it] }?.takeIf { it != EditCommand.NONE }
+    /** The edit panel, shown in place of the keys while space moves the cursor. */
+    private fun panel() = EditPanel(
+        bounds = Box(sidePadding, previewSpace + topPadding / 2, width - sidePadding, height - bottomPadding),
+        spaceHeight = rowHeight,
+        commands = settings.editCommands,
+        showClips = settings.clipCount > 0,
+        clips = state.clips.size
+    )
+
+    private fun drawPanel(canvas: Canvas) {
+        for (cell in panel().cells) {
+            val r = rect
+            val gap = dp(3f)
+            r.set(cell.box.left + gap, cell.box.top + gap, cell.box.right - gap, cell.box.bottom - gap)
+            val pressed = pointers.values.any { it.panelItem == cell.item && it.mode != Mode.DONE }
+            when (val item = cell.item) {
+                is PanelItem.Command -> drawCommand(canvas, r, item.command, pressed)
+                is PanelItem.Clip -> {
+                    drawPanelButton(canvas, r, if (pressed) theme.accent else theme.functionKey)
+                    drawClip(canvas, r, state.clips[item.index], if (pressed) theme.accentText else theme.keyText)
+                }
+                PanelItem.NoClips -> drawFitted(canvas, context.getString(R.string.no_clips), r, sp(13f), hintColor)
+                PanelItem.Space -> {
+                    drawPanelButton(canvas, r, theme.key)
+                    val label = if (selecting) R.string.panel_selecting else R.string.panel_moving
+                    drawFitted(canvas, context.getString(label), r, sp(14f), if (selecting) theme.keyText else hintColor)
+                }
+            }
+        }
     }
 
-    /** Whether pressing [key] while space is held does something: an empty copy slot does not. */
-    private fun hasEditAction(key: Key): Boolean {
-        val command = editCommand(key) ?: return false
-        return command.clipIndex?.let { it < state.clips.size } ?: true
+    private fun drawPanelButton(canvas: Canvas, r: RectF, color: Int) {
+        val radius = dp(8f)
+        fillPaint.color = theme.shadow
+        r.offset(0f, dp(1f))
+        canvas.drawRoundRect(r, radius, radius, fillPaint)
+        r.offset(0f, -dp(1f))
+        fillPaint.color = color
+        canvas.drawRoundRect(r, radius, radius, fillPaint)
     }
 
-    private fun drawEditKey(canvas: Canvas, r: RectF, command: EditCommand, pressed: Boolean) {
-        val color = when {
-            command == EditCommand.SELECT && selecting -> theme.accentText
-            pressed -> theme.accent
-            else -> theme.keyText
+    /** An icon with its name under it. */
+    private fun drawCommand(canvas: Canvas, r: RectF, command: EditCommand, pressed: Boolean) {
+        val lit = pressed || (command == EditCommand.SELECT && selecting)
+        val color = if (lit) theme.accentText else theme.keyText
+        drawPanelButton(canvas, r, if (lit) theme.accent else theme.key)
+        // Sizes follow the button, so everything still fits with short rows.
+        val size = min(dp(22f), r.height() * 0.48f)
+        val top = r.top + (r.height() - size) * 0.28f
+        val icon = command.icon?.let { id -> icons.getOrPut(command) { AppCompatResources.getDrawable(context, id)!!.mutate() } }
+        icon?.apply {
+            setTint(color)
+            setBounds((r.centerX() - size / 2).toInt(), top.toInt(), (r.centerX() + size / 2).toInt(), (top + size).toInt())
+            draw(canvas)
         }
-        val clip = command.clipIndex
-        if (clip == null) {
-            drawFitted(canvas, command.label, r, sp(14f), color)
-            return
-        }
-        // Recent copies: how they start, on two lines, split at a space if there is one.
-        val text = state.clips.getOrNull(clip)?.trim()?.replace(LINK_START, "")?.take(CLIP_PREVIEW)?.replace(Regex("\\s+"), " ") ?: return
-        val size = sp(10f)
+        labelBox.set(r.left, top + size, r.right, r.bottom)
+        drawFitted(canvas, command.label, labelBox, min(sp(11f), r.height() * 0.24f), color)
+    }
+
+    /** How a copied text starts, on two lines, split at a space if there is one. */
+    private fun drawClip(canvas: Canvas, r: RectF, clip: String, color: Int) {
+        val text = clip.trim().replace(LINK_START, "").take(CLIP_PREVIEW).replace(SPACES, " ")
+        val size = min(sp(13f), r.height() * 0.3f)
         textPaint.typeface = Typeface.DEFAULT
         textPaint.textSize = size * settings.labelScale
-        val room = r.width() - dp(4f)
+        val left = r.left + dp(8f)
+        val room = r.right - dp(6f) - left
         val fits = textPaint.breakText(text, true, room, null)
         val space = if (fits < text.length) text.lastIndexOf(' ', fits) else -1
         val first = if (space > 0) space else fits
         val second = text.drop(first).trimStart()
-        val gap = if (second.isEmpty()) 0f else dp(7f)
-        drawLabel(canvas, text.take(first).trimEnd(), r.centerX(), r.centerY() - gap, size, color)
-        if (second.isNotEmpty()) {
-            drawLabel(canvas, second.take(textPaint.breakText(second, true, room, null)), r.centerX(), r.centerY() + gap, size, color)
-        }
+        val gap = if (second.isEmpty()) 0f else r.height() * 0.18f
+        drawLabel(canvas, text.take(first).trimEnd(), left, r.centerY() - gap, size, color, align = Paint.Align.LEFT)
+        if (second.isEmpty()) return
+        val secondFits = textPaint.breakText(second, true, room, null)
+        val shown = if (secondFits < second.length) second.take(max(1, secondFits - 1)).trimEnd() + "…" else second
+        drawLabel(canvas, shown, left, r.centerY() + gap, size, color, align = Paint.Align.LEFT)
     }
 
     /** A small upward mark at the top of the space bar: pull up to finish the word. */
@@ -258,7 +310,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         return rect
     }
 
-    private fun isPressed(pk: PlacedKey) = pointers.values.any { it.key === pk && it.mode != Mode.DONE }
+    private fun isPressed(pk: PlacedKey) = pointers.values.any { it.key === pk && it.panelItem == null && it.mode != Mode.DONE }
 
     private fun letterCase(label: String) = if (state.upperCase && state.layout.page == KeyboardPage.LETTERS) label.uppercase() else label
 
@@ -269,9 +321,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val accent = key.style == KeyStyle.ENTER && state.enterAccent
         val bg = when {
             accent -> if (pressed) theme.functionKey else theme.accent
-            cursorMode && editCommand(key) == EditCommand.SELECT && selecting -> theme.accent
-            cursorMode && key.style == KeyStyle.CHARACTER && settings.editKeys && !hasEditAction(key) -> theme.functionKey
-            shiftActive && !cursorMode -> theme.keyText
+            shiftActive -> theme.keyText
             key.style == KeyStyle.CHARACTER -> theme.key
             key.style == KeyStyle.SPACE -> if (pressed && !cursorMode) theme.functionKey else theme.key
             else -> if (pressed) theme.key else theme.functionKey
@@ -283,15 +333,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         r.offset(0f, -dp(1f))
         fillPaint.color = bg
         canvas.drawRoundRect(r, keyRadius, keyRadius, fillPaint)
-        if (cursorMode) {
-            if (settings.editKeys && key.action == KeyAction.Delete) drawDelete(canvas, r, theme.keyText, pressed)
-            editCommand(key)?.let { drawEditKey(canvas, r, it, pressed) }
-            if (settings.editKeys && key.action == KeyAction.Space) {
-                val label = if (selecting) "selecting" else "moving cursor"
-                drawLabel(canvas, label, r.centerX(), r.centerY(), sp(14f), if (selecting) theme.accent else hintColor)
-            }
-            return
-        }
+        if (cursorMode) return
 
         val fg = if (accent) theme.accentText else theme.keyText
         val cx = r.centerX()
@@ -580,7 +622,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
     // ---------------------------------------------------------------- touch
 
-    private enum class Mode { PRESS, HELD_MODIFIER, CURSOR, EDIT_KEY, PULL, DELETE_GESTURE, DELETE_REPEAT, KEY_REPEAT, DONE }
+    private enum class Mode { PRESS, HELD_MODIFIER, CURSOR, EDIT_BUTTON, PULL, DELETE_GESTURE, DELETE_REPEAT, KEY_REPEAT, DONE }
 
     private inner class Pointer(val id: Int, val key: PlacedKey, val startX: Float, val startY: Float) {
         var lastX = startX
@@ -590,6 +632,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val deleteTracker = DeleteGestureTracker(dp(settings.deleteSwipeDp.toFloat()))
         val trackpad = TrackpadAccumulator(dp(settings.cursorStepXDp), dp(settings.cursorStepYDp))
         var repeatCount = 0
+
+        /** The button this finger is on, if it touched the edit panel. */
+        var panelItem: PanelItem? = null
         var pending: Runnable? = null
 
         /** The words to choose from while pulling, and the chosen one (-1 = none, let go to cancel). */
@@ -624,23 +669,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     }
 
     private fun pointerDown(id: Int, x: Float, y: Float) {
-        // A second finger while using the space-bar trackpad uses the edit keys, or toggles text
-        // selection (like iPhone) if they are off. Delete just deletes.
-        val cursorMode = pointers.values.any { it.mode == Mode.CURSOR }
-        val touched = geometry().keyAt(x, y)
-        if (cursorMode && settings.editKeys && touched?.key?.action == KeyAction.Delete) {
-            selecting = false
-        } else if (cursorMode) {
-            val command = touched?.let { editCommand(it.key) }
-            if (command != null && command != EditCommand.SELECT) {
-                editKeyDown(Pointer(id, touched, x, y), command)
-                return
-            }
-            ignoredPointers += id
-            if (settings.twoFingerSelect || command == EditCommand.SELECT) {
-                selecting = !selecting
-                haptic(HapticFeedbackConstants.CLOCK_TICK)
-            }
+        val cursor = pointers.values.firstOrNull { it.mode == Mode.CURSOR }
+        if (cursor != null) {
+            secondFingerDown(id, x, y, cursor)
             return
         }
         // Fast two-thumb typing: commit any key still held before handling the new one, so keys come out
@@ -693,6 +724,64 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             }
             else -> scheduleKeyRepeat(p)
         }
+    }
+
+    /**
+     * A second finger while space moves the cursor uses the edit panel, or starts and stops selecting
+     * (like iPhone) if the panel is off.
+     */
+    private fun secondFingerDown(id: Int, x: Float, y: Float, cursor: Pointer) {
+        val item = if (settings.editKeys) panel().cellAt(x, y).item else PanelItem.Space
+        when {
+            item == PanelItem.Command(EditCommand.DELETE) -> {
+                // The delete key itself, so holding it and its swipes work as always.
+                val key = geometry().keys.firstOrNull { it.key.action == KeyAction.Delete } ?: return
+                selecting = false
+                val p = Pointer(id, key, x, y).apply { panelItem = item }
+                pointers[id] = p
+                haptic(HapticFeedbackConstants.KEYBOARD_TAP)
+                if (settings.deleteRepeat) schedule(p, timing.deleteDelayMs) { deleteRepeat(p) }
+            }
+            item == PanelItem.Command(EditCommand.SELECT) || (item == PanelItem.Space && settings.twoFingerSelect) -> {
+                ignoredPointers += id
+                selecting = !selecting
+                haptic(HapticFeedbackConstants.CLOCK_TICK)
+            }
+            item is PanelItem.Command -> {
+                val p = panelButtonDown(id, cursor.key, x, y, item)
+                listener.onEditCommand(item.command, selecting)
+                selecting = when (item.command) {
+                    // Moving on after these extends the new selection.
+                    EditCommand.GROW, EditCommand.SELECT_ALL -> true
+                    EditCommand.WORD_LEFT, EditCommand.WORD_RIGHT, EditCommand.LINE_START, EditCommand.LINE_END -> selecting
+                    EditCommand.TEXT_START, EditCommand.TEXT_END -> selecting
+                    else -> false
+                }
+                if (item.command.repeats && settings.keyRepeat) schedule(p, timing.keyDelayMs) { editRepeat(p, item.command) }
+            }
+            item is PanelItem.Clip -> {
+                panelButtonDown(id, cursor.key, x, y, item)
+                listener.onPasteClip(item.index)
+                selecting = false
+            }
+            else -> ignoredPointers += id
+        }
+    }
+
+    /** Panel buttons act on touch down; until the finger lifts, the button stays lit. */
+    private fun panelButtonDown(id: Int, key: PlacedKey, x: Float, y: Float, item: PanelItem): Pointer {
+        val p = Pointer(id, key, x, y)
+        p.mode = Mode.EDIT_BUTTON
+        p.panelItem = item
+        pointers[id] = p
+        haptic(HapticFeedbackConstants.KEYBOARD_TAP)
+        return p
+    }
+
+    /** Undo, redo and moving things repeat while held. */
+    private fun editRepeat(p: Pointer, command: EditCommand) {
+        listener.onEditCommand(command, selecting)
+        scheduleNext(p, EDIT_REPEAT_INTERVAL_MS) { editRepeat(p, command) }
     }
 
     /** Keys that type or do something in the text; not shift, ctrl or Fn, which change what other keys do. */
@@ -803,27 +892,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         p.pullWords.getOrNull(p.pullIndex)?.let { listener.onPullPicked(it) }
     }
 
-    /** Edit keys act on touch down, and undo, redo and moving things repeat while held. */
-    private fun editKeyDown(p: Pointer, command: EditCommand) {
-        p.mode = Mode.EDIT_KEY
-        pointers[p.id] = p
-        haptic(HapticFeedbackConstants.KEYBOARD_TAP)
-        listener.onEditCommand(command, selecting)
-        when (command) {
-            // Moving on after these extends the new selection.
-            EditCommand.GROW, EditCommand.SELECT_ALL -> selecting = true
-            EditCommand.WORD_LEFT, EditCommand.WORD_RIGHT, EditCommand.LINE_START, EditCommand.LINE_END -> Unit
-            EditCommand.TEXT_START, EditCommand.TEXT_END -> Unit
-            else -> selecting = false
-        }
-        if (command.repeats && settings.keyRepeat) schedule(p, timing.keyDelayMs) { editKeyRepeat(p, command) }
-    }
-
-    private fun editKeyRepeat(p: Pointer, command: EditCommand) {
-        listener.onEditCommand(command, selecting)
-        scheduleNext(p, EDIT_REPEAT_INTERVAL_MS) { editKeyRepeat(p, command) }
-    }
-
     private fun performDelete(op: DeleteOp, count: Int) {
         if (count <= 0) return
         listener.onDelete(op, count)
@@ -914,7 +982,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
         /** Slow enough to watch each undo and stop in time. */
         const val EDIT_REPEAT_INTERVAL_MS = 120L
-        const val CLIP_PREVIEW = 40
+        const val CLIP_PREVIEW = 80
+        val SPACES = Regex("\\s+")
 
         /** Every link starts the same, so its preview starts after this. */
         val LINK_START = Regex("^https?://(www\\.)?")

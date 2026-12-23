@@ -8,8 +8,8 @@ Keyboard and Unexpected Keyboard.
 - iPhone-style layout in a blackout (pure black) theme, with dark, light and
   follow-system themes.
 - Space-bar trackpad for moving the cursor and selecting text. While you hold
-  space, the other keys turn into edit keys: copy, paste, undo, move line, your
-  last copies and more.
+  space, the keys turn into an edit panel: big buttons to select, copy, paste,
+  undo, move lines and more, with your last copies ready to paste.
 - Pull to finish: type a few letters (keyb, kbrd, voce, teh) and swipe up on
   space to get the word. No suggestion bar, and nothing changes on its own.
 - Works offline: no internet permission, and learned words stay on the phone.

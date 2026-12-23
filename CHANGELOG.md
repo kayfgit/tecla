@@ -15,16 +15,18 @@ All notable changes to this project are documented here. The format follows
   - Words come from the text around the cursor, from words typed before (kept
     only on the phone; never from password or private fields, never with
     digits) and from starter lists for English, Spanish, French, Italian and
-    Portuguese.
+    Portuguese. All of them are on at once, and the languages being
+    written come first; each can be turned off.
   - Settings: on/off, distance, how many choices, the space after the word,
-    learning words, starter language, and forgetting learned words.
-- Edit keys: while space is held to move the cursor, the other keys copy, cut,
-  paste, undo, redo, select all, grow the selection (word, sentence, line,
-  all), change case, jump to line or text ends, and delete, duplicate or move
-  lines. Every key can be changed in Settings, or the whole thing turned off.
-- The last 10 copied texts on the top row while space is held. Kept in memory
-  only; copies marked as sensitive are skipped, and one its app clears again
-  is forgotten. The number kept can be set, down to none.
+    learning words, the starter languages, and forgetting learned words.
+- Edit panel: while space is held to move the cursor, the keys turn into a
+  panel of big buttons with icons for the other thumb: select, expand the
+  selection (word, sentence, line, all), select all, copy, cut, paste, undo,
+  redo, change case, and delete, duplicate or move lines. Every button can be
+  changed in Settings; removed ones leave no hole. The panel can be turned off.
+- The last copied texts at the top of the edit panel, ready to paste. Kept in
+  memory only; copies marked as sensitive are skipped, and one its app clears
+  again is forgotten. Shows 4 by default, from 0 to 6.
 - Settings for holding ctrl, for shift in shortcuts, and for how strongly the
   corner symbols stand out.
 - A settings screen (Settings button in the Tecla app, or the Fn key's
@@ -94,8 +96,8 @@ All notable changes to this project are documented here. The format follows
 - The settings screen opens a page per topic instead of one long list.
 - Corner symbols are easier to read in the light and dark themes, and "esc" no
   longer overlaps the tail of the q.
-- While space is held, tapping a letter runs its edit key; shift starts and
-  stops selecting. Turn edit keys off for the old behavior.
+- While space is held, a second finger uses the edit panel, which has a select
+  button. Turn the panel off to select with a tap anywhere, as before.
 - Emoji used in private fields are not added to the recent ones.
 - tecla is now licensed under the GNU GPL v3 or later (GPL-3.0-or-later), copyright Kayf.
 - Delete swipes use the corners, like the letter keys: top-left deletes a

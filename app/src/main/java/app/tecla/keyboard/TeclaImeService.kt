@@ -102,7 +102,7 @@ class TeclaImeService :
         shift.autoCapsTapTurnsOff = settings.autoCapsTapTurnsOff
         ctrl.holdWorks = settings.ctrlHold
         clips.max = settings.clipCount
-        words.setStarter(if (settings.pull) settings.starterWords else "none")
+        words.setLanguages(if (settings.pull) settings.wordLanguages else emptySet())
         keyboardView?.setSettings(settings)
         emojiPane?.setSettings(settings)
         updatePaneSize()
@@ -603,7 +603,7 @@ class TeclaImeService :
         if (typed.isEmpty()) return emptyList()
         val from = maxOf(0, t.start - CONTEXT_CHARS)
         val near = t.text.substring(from, minOf(t.text.length, t.start + CONTEXT_CHARS))
-        return Pull.candidates(typed, Pull.nearbyWords(near, t.start - from), words.learned, words.lexicon, settings.pullChoices)
+        return Pull.candidates(typed, Pull.nearbyWords(near, t.start - from), words.learned, words.lexicons, settings.pullChoices)
     }
 
     override fun onPullPicked(word: String) {
@@ -625,7 +625,7 @@ class TeclaImeService :
         autoSpaced = space
     }
 
-    // ---------------------------------------------------------------- edit keys
+    // ---------------------------------------------------------------- edit panel
 
     /** The text around the cursor, with where it starts in the field; null if the app does not share it. */
     private fun editorText(): Pair<EditorText, Int>? {
@@ -679,9 +679,15 @@ class TeclaImeService :
             EditCommand.LINE_END -> sendShortcut(KeyEvent.KEYCODE_MOVE_END, move)
             EditCommand.TEXT_START -> sendShortcut(KeyEvent.KEYCODE_MOVE_HOME, CTRL_META or move)
             EditCommand.TEXT_END -> sendShortcut(KeyEvent.KEYCODE_MOVE_END, CTRL_META or move)
+            EditCommand.DELETE -> onDelete(DeleteOp.CHAR_BACK, 1)
             EditCommand.NONE, EditCommand.SELECT -> Unit
-            else -> command.clipIndex?.let { clips.items.getOrNull(it) }?.let { ic.commitText(it, 1) }
         }
+    }
+
+    override fun onPasteClip(index: Int) {
+        val clip = clips.items.getOrNull(index) ?: return
+        otherKeyUsed()
+        currentInputConnection?.commitText(clip, 1)
     }
 
     private fun isEditor() = (currentInputEditorInfo?.inputType ?: InputType.TYPE_NULL) != InputType.TYPE_NULL

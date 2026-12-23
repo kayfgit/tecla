@@ -9,6 +9,7 @@ import android.os.PersistableBundle
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import androidx.preference.PreferenceManager
 import app.tecla.keyboard.logic.ClipHistory
 import app.tecla.keyboard.model.EditCommand
 import app.tecla.keyboard.model.KeyAction
@@ -21,7 +22,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.util.ReflectionHelpers
 
-/** Finishing words, edit keys and copies, typed into a real text field. */
+/** Finishing words, the edit panel and copies, typed into a real text field. */
 @RunWith(RobolectricTestRunner::class)
 class EditingTest {
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
@@ -36,7 +37,7 @@ class EditingTest {
     @Before
     fun setUp() {
         book.forgetAll()
-        book.setStarter("en")
+        book.setLanguages(listOf("en"))
     }
 
     private fun open(text: String = "", type: Int = prose, options: Int = 0) {
@@ -71,6 +72,18 @@ class EditingTest {
         assertEquals("My keyboard ", text)
         type("!")
         assertEquals("My keyboard!", text)
+    }
+
+    @Test
+    fun `other languages work on an English phone`() {
+        PreferenceManager.getDefaultSharedPreferences(service).edit().clear().commit()
+        service.onDestroy()
+        val fresh = Robolectric.buildService(TeclaImeService::class.java).create().get()
+        open()
+        ReflectionHelpers.setField(InputMethodService::class.java, fresh, "mStartedInputConnection", service.currentInputConnection)
+        ReflectionHelpers.setField(InputMethodService::class.java, fresh, "mInputEditorInfo", service.currentInputEditorInfo)
+        type("voce")
+        assertEquals("você", fresh.onPull().first())
     }
 
     @Test
@@ -139,8 +152,8 @@ class EditingTest {
         secret.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
         clipboard.setPrimaryClip(secret)
         assertEquals(listOf("second", "first"), clips.items)
-        edit(EditCommand.CLIP_2)
-        edit(EditCommand.CLIP_9)
+        service.onPasteClip(1)
+        service.onPasteClip(5)
         assertEquals("first", text)
     }
 
