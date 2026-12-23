@@ -10,15 +10,16 @@ All notable changes to this project are documented here. The format follows
 - Swipe typing: slide a finger through the letters of a word and lift it at the
   end. A line follows the finger and the word shows above the keys as it forms.
   - Spaces, capitals, accents and apostrophes come by themselves.
-  - Wrong word? Swipe up on the space bar for what else it could be, or tap
-    delete once to remove all of it.
+  - Wrong word? Swipe up on the space bar for what else it could be.
   - Several words in one swipe: slide over the space bar between words, or rest
     a moment on a word's last letter and go straight on (a short vibration tells
     when). Resting inside a word does not break it: the way to divide the line
     that makes the best words wins.
+  - What shows above the keys is what gets written, also if the finger rolls a
+    little as it is lifted.
   - Made a mistake halfway? Slide over delete to take the word back and go on
-    from there; staying on delete takes back more. After lifting the finger,
-    each tap on delete takes back one swiped word.
+    from there; staying on delete takes back more. Tapping delete still
+    deletes one letter.
   - It learns: where the finger really lands on each key, which languages are
     written, how often words are used (now also two-letter ones like "hi"), and
     which word was meant when one is deleted or replaced. A deleted word is held
@@ -31,8 +32,8 @@ All notable changes to this project are documented here. The format follows
     Learned words and names in the text can be swiped too. Off in passwords.
   - Settings: on/off, several words in one swipe, how long to rest, learning,
     how quick a corner swipe is, how far a swipe goes before it is a word, the
-    space after the word, deleting it whole, the line and its thickness, and the
-    word above the keys.
+    space after the word, the line and its thickness, and the word above the
+    keys.
 - Corner symbols can be changed: Settings has a picture of the keyboard where
   you touch a key and choose what goes in each of its corners, on the letters
   and on Ctrl, Fn and Return. A corner can hold a symbol, an emoji, a whole

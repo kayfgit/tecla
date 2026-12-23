@@ -46,7 +46,7 @@ class KeyboardViewTest {
         override fun onCtrlUp(tapped: Boolean) {
             events += if (tapped) "Ctrl up" else "Ctrl off"
         }
-        override fun onDelete(op: DeleteOp, count: Int, held: Boolean) {
+        override fun onDelete(op: DeleteOp, count: Int) {
             events += "Delete"
         }
         override fun onShowKeyboardPicker() = Unit

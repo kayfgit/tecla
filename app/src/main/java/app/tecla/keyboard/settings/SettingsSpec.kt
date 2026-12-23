@@ -319,7 +319,7 @@ object SettingsSpec {
         "Rest for the next word",
         "Rest on the last letter of a word for this long, then go straight on to the next word without the space bar. " +
             "Raise it if words break in two; 0 turns this off",
-        300,
+        200,
         0,
         800,
         "ms",
@@ -337,7 +337,6 @@ object SettingsSpec {
         "Add a space after the word; typing punctuation next removes it again",
         true
     )
-    val GLIDE_DELETE = Toggle("glide_delete", "Delete the whole word", "Delete right after a swiped word removes all of it", true)
     val GLIDE_TRAIL = Toggle("glide_trail", "Show the line", "Draw the line of the finger over the keys", true)
     val GLIDE_TRAIL_WIDTH = Slider("glide_trail_width", "Thickness of the line", "In dp", 9, 2, 20, "dp")
     val GLIDE_PREVIEW = Toggle("glide_preview", "Show the word while swiping", "Above the keys, before you lift the finger", true)
@@ -455,7 +454,6 @@ object SettingsSpec {
                     GLIDE_FLICK,
                     GLIDE_DISTANCE,
                     GLIDE_SPACE,
-                    GLIDE_DELETE,
                     GLIDE_TRAIL,
                     GLIDE_TRAIL_WIDTH,
                     GLIDE_PREVIEW

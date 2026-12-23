@@ -537,7 +537,7 @@ class TeclaImeService :
         render()
     }
 
-    override fun onDelete(op: DeleteOp, count: Int, held: Boolean) {
+    override fun onDelete(op: DeleteOp, count: Int) {
         val ic = currentInputConnection ?: return
         if (pendingAccent != null) {
             // Delete cancels a pending accent instead of deleting text.
@@ -546,8 +546,8 @@ class TeclaImeService :
             return
         }
         val meta = if (op == DeleteOp.CHAR_BACK) consumeModifiers() else 0
-        // Holding delete goes on letter by letter, or whole sentences would be gone in a moment.
-        if (op == DeleteOp.CHAR_BACK && meta == 0 && !held && settings.glideDelete && takeBackGlided(ic)) return
+        if (op == DeleteOp.WORD_BACK && takeBackGlided(ic, all = false)) return
+        if (op == DeleteOp.CHAR_BACK && meta == 0) giveUpGlided()
         otherKeyUsed()
         when (op) {
             DeleteOp.CHAR_BACK -> {
@@ -672,7 +672,12 @@ class TeclaImeService :
         val startsSentence: Boolean,
         /** Words just deleted here. */
         val rejected: List<String>
-    )
+    ) {
+        var shown: Shown? = null
+    }
+
+    /** The words last shown above the keys, and how long the line was then. */
+    private class Shown(val path: GlidePath, val length: Float, val words: List<PhraseWord>)
 
     /** Words deleted right before the cursor, which the next swipe there probably does not mean either. */
     private class Rejected(val words: List<String>, val before: String, val at: Long)
@@ -689,11 +694,14 @@ class TeclaImeService :
         swipe = null
     }
 
-    override fun onGlideMove(path: GlidePath, keys: GlideKeys): String? =
-        decode(path, keys, 1).joinToString(" ") { it.choices.first() }.ifEmpty { null }
+    override fun onGlideMove(path: GlidePath, keys: GlideKeys): String? = decode(path, keys)
+        .also { swipe?.shown = Shown(path, path.length, it) }
+        .joinToString(" ") { it.choices.first() }.ifEmpty { null }
 
     override fun onGlide(path: GlidePath, keys: GlideKeys): Boolean {
-        val words = decode(path, keys, GLIDE_CHOICES)
+        // What was seen is what is written: a finger often rolls a little as it is lifted.
+        val shown = swipe?.shown?.takeIf { it.path === path && !path.openEnd && path.length - it.length < keys.unit * ROLL }
+        val words = shown?.words?.ifEmpty { null } ?: decode(path, keys)
         write(words, keys)
         return words.isNotEmpty()
     }
@@ -711,7 +719,7 @@ class TeclaImeService :
         val rest = path.rests(settings.glideRestMs, keys.unit * PhraseDecoder.REST_RADIUS).lastOrNull()
             ?.takeIf { settings.glideRestMs > 0 && !it.atStart && path.isStraightFrom(it.index) }
         val line = if (rest == null) path else path.part(0, rest.index, path.openStart, openEnd = false)
-        val words = decode(line, keys, GLIDE_CHOICES)
+        val words = decode(line, keys)
         val before = swipe?.rejected.orEmpty()
         write(words.dropLast(1), keys)
         words.lastOrNull()?.let { reject((if (words.size == 1) before else emptyList()) + it.choices.first()) }
@@ -736,9 +744,9 @@ class TeclaImeService :
             } else {
                 ""
             }
-            // What was deleted before stays in reach, as it may have been right after all.
+            // What was deleted before comes next, as it may have been right after all.
             val instead = if (i == 0) swipe.rejected else emptyList()
-            val choices = (word.choices + instead).distinctBy { it.lowercase() }
+            val choices = (word.choices.take(1) + instead + word.choices).distinctBy { it.lowercase() }
             val written = GlidedWord(lead, word.choices.first(), trail, choices, instead, word.path)
             ic.commitText(written.written, 1)
             glided += written
@@ -750,9 +758,9 @@ class TeclaImeService :
         render()
     }
 
-    private fun decode(path: GlidePath, keys: GlideKeys, limit: Int): List<PhraseWord> {
+    private fun decode(path: GlidePath, keys: GlideKeys): List<PhraseWord> {
         val now = swipe ?: startSwipe(keys).also { swipe = it }
-        return now.decoder.decode(path, limit).mapIndexed { i, word ->
+        return now.decoder.decode(path, GLIDE_CHOICES).mapIndexed { i, word ->
             val capital = i == 0 && (shift.isUpperCase || now.startsSentence)
             PhraseWord(
                 word.choices.map {
@@ -817,12 +825,15 @@ class TeclaImeService :
         return last.takeIf { it.written == before }
     }
 
-    /** Deletes the last swiped word as a whole, after which the one before it is the last. Returns whether there was one. */
-    private fun takeBackGlided(ic: InputConnection): Boolean {
+    /**
+     * Deletes the last swiped word, after which the one before it is the last. The space written before it
+     * goes too if [all]. Returns whether there was one.
+     */
+    private fun takeBackGlided(ic: InputConnection, all: Boolean = true): Boolean {
         val last = standingGlided() ?: return false
         // Not kept, so not learned either.
         glided.removeAt(glided.size - 1)
-        ic.deleteSurroundingText(last.written.length, 0)
+        ic.deleteSurroundingText(last.written.length - if (all) 0 else last.lead.length, 0)
         reject(last.instead + last.word)
         autoSpaced = glided.lastOrNull()?.trail?.isNotEmpty() == true
         shift.onOtherKey()
@@ -830,8 +841,16 @@ class TeclaImeService :
         return true
     }
 
-    private fun reject(words: List<String>) {
-        val before = currentInputConnection?.getTextBeforeCursor(REJECTED_CHARS, 0)?.toString().orEmpty()
+    /** The last swiped word is being deleted letter by letter: it is not learned, and held back once it is all gone. */
+    private fun giveUpGlided() {
+        val last = standingGlided() ?: return
+        glided.removeAt(glided.size - 1)
+        reject(last.instead + last.word, last.written.length)
+    }
+
+    /** Holds back [words] where the cursor is now, or once the last [length] characters are gone. */
+    private fun reject(words: List<String>, length: Int = 0) {
+        val before = currentInputConnection?.getTextBeforeCursor(REJECTED_CHARS + length, 0)?.toString().orEmpty().dropLast(length)
         rejected = Rejected(words, before.trimEnd(), SystemClock.uptimeMillis())
     }
 
@@ -1054,6 +1073,9 @@ class TeclaImeService :
 
         /** How far a line that comes back to delete has to go to be a word, in key widths. */
         const val LEAST_REACH = 1.5f
+
+        /** How far a finger may roll while it is lifted, in key widths. */
+        const val ROLL = 0.35f
 
         /** How many swiped words can be taken back one by one. */
         const val GLIDED_KEPT = 30

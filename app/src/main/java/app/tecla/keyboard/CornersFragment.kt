@@ -199,7 +199,7 @@ class CornersFragment : Fragment(R.layout.fragment_corners) {
         override fun onShiftUp() = Unit
         override fun onCtrlDown() = Unit
         override fun onCtrlUp(tapped: Boolean) = Unit
-        override fun onDelete(op: DeleteOp, count: Int, held: Boolean) = Unit
+        override fun onDelete(op: DeleteOp, count: Int) = Unit
         override fun onShowKeyboardPicker() = Unit
         override fun onCursorMove(dx: Int, dy: Int, selecting: Boolean) = Unit
         override fun onEditCommand(command: EditCommand, selecting: Boolean) = Unit

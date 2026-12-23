@@ -70,9 +70,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
         /** Ctrl was let go; [tapped] is false if the touch was a corner swipe or was cancelled. */
         fun onCtrlUp(tapped: Boolean)
-
-        /** [held] is whether this is a repeat of a held delete key. */
-        fun onDelete(op: DeleteOp, count: Int, held: Boolean = false)
+        fun onDelete(op: DeleteOp, count: Int)
         fun onShowKeyboardPicker()
         fun onCursorMove(dx: Int, dy: Int, selecting: Boolean)
 
@@ -233,6 +231,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             drawFitted(canvas, word, rect, sp(17f), if (chosen) theme.accentText else theme.keyText)
         }
     }
+
+    /** The words shown above the keys while swiping. */
+    val glideShown: String? get() = pointers.values.firstOrNull { it.mode == Mode.GLIDE }?.glideWord
 
     /** The end of the finger's line, getting thinner, and the words so far above the keys. */
     private fun drawGlide(canvas: Canvas, p: Pointer) {
@@ -745,6 +746,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
         /** When to look for the word again. */
         var glideWordAt = 0L
+        var previewLater: Runnable? = null
 
         /** When the pending step was due, in [SystemClock.uptimeMillis] time. */
         var dueAt = 0L
@@ -973,6 +975,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 }
                 else -> if (startsGlide(p) && !mayBeCorner(p, time)) {
                     startGlide(p)
+                    previewGlide(p, time)
                 } else if (p.key.key.corners.isNotEmpty() && cornerSwipesOn(p.key.key)) {
                     val threshold = dp(settings.cornerSwipeDp.toFloat())
                     val corner = cornerOf(x - p.startX, y - p.startY, threshold)?.takeIf { it in p.key.key.corners }
@@ -981,6 +984,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                         // Holding still on a new corner (or back on the key) restarts the repeat wait.
                         if (p.key.key.style == KeyStyle.CHARACTER) scheduleKeyRepeat(p)
                     }
+                    if (p.previewLater == null && startsGlide(p)) decideLater(p)
                 }
             }
             Mode.CURSOR -> {
@@ -988,7 +992,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 if (!steps.isZero) listener.onCursorMove(steps.x, steps.y, selecting)
             }
             Mode.DELETE_GESTURE -> p.deleteTracker.update(x - p.startX, y - p.startY)
-            Mode.GLIDE -> previewGlide(p)
+            Mode.GLIDE -> previewGlide(p, time)
             Mode.PULL -> {
                 val back = p.startY - y < dp(settings.pullDp / 2f)
                 val index = if (back) -1 else Pull.pick(x - p.pullX, pullStep * PULL_TRAVEL, p.pullWords.size)
@@ -1024,6 +1028,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     fun cancelAll() {
         for (p in pointers.values) {
             cancelPending(p)
+            cancelPreview(p)
             if (p.key.key.action == KeyAction.Shift) listener.onShiftUp()
             if (p.key.key.action == KeyAction.Ctrl) listener.onCtrlUp(tapped = false)
         }
@@ -1157,6 +1162,18 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         return cornerTowards(p, line) != null && Glide.mayBeFlick(line, time, settings.glideFlickMs)
     }
 
+    /** A finger that is still there when a quick swipe to a corner would be over is writing a word, even if it no longer moves. */
+    private fun decideLater(p: Pointer) {
+        val start = p.line?.times?.get(0) ?: return
+        previewAt(p, start + settings.glideFlickMs + 1) {
+            val now = SystemClock.uptimeMillis()
+            if (p.mode == Mode.PRESS && startsGlide(p) && !mayBeCorner(p, now)) {
+                startGlide(p)
+                previewGlide(p, now)
+            }
+        }
+    }
+
     private fun startGlide(p: Pointer) {
         cancelPending(p)
         p.mode = Mode.GLIDE
@@ -1167,13 +1184,42 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         follow(p, line.xs[line.size - 1], line.ys[line.size - 1], line.times[line.size - 1])
     }
 
-    private fun previewGlide(p: Pointer) {
+    /** Shows what lifting the finger now would write, or catches up a moment later if the last time was just now. */
+    private fun previewGlide(p: Pointer, time: Long) {
+        if (!settings.glidePreview) return
         val now = SystemClock.uptimeMillis()
-        if (!settings.glidePreview || now < p.glideWordAt) return
-        p.glideWord = if (p.over == null && isWord(p.path)) listener.onGlideMove(p.path, glideKeys()) else null
+        if (now < p.glideWordAt) {
+            // The finger may not move again, and what is shown must not stay behind.
+            if (p.previewLater == null) {
+                previewAt(p, p.glideWordAt) { if (p.mode == Mode.GLIDE) previewGlide(p, SystemClock.uptimeMillis()) }
+            }
+            return
+        }
+        cancelPreview(p)
+        p.glideWord = if (writesWord(p, time)) listener.onGlideMove(p.path, glideKeys()) else null
         // Slow phones get fewer updates, so the line stays smooth.
         val took = SystemClock.uptimeMillis() - now
-        p.glideWordAt = now + max(GLIDE_PREVIEW_MS, took * 8)
+        p.glideWordAt = now + max(GLIDE_PREVIEW_MS, took * 4)
+    }
+
+    private fun previewAt(p: Pointer, time: Long, block: () -> Unit) {
+        cancelPreview(p)
+        p.previewLater = Runnable {
+            p.previewLater = null
+            if (pointers[p.id] === p) {
+                block()
+                invalidate()
+            }
+        }.also { handler.postAtTime(it, time) }
+    }
+
+    /** Whether lifting the finger now would write a word, and not type a corner symbol or nothing; see [finishGlide]. */
+    private fun writesWord(p: Pointer, time: Long): Boolean {
+        val line = p.line ?: return false
+        val x = line.xs[line.size - 1]
+        val y = line.ys[line.size - 1]
+        val corner = straightCorner(p, line) != null && (isOffLetters(x, y) || mayBeCorner(p, time))
+        return !corner && y >= previewSpace - dp(GLIDE_CANCEL_DP) && p.over == null && isWord(p.path)
     }
 
     /** A finger that may have been on its key, on a corner of it, or on a quick swipe over the letters was lifted. */
@@ -1191,21 +1237,25 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
     private fun finishGlide(p: Pointer, time: Long) {
         cancelPending(p)
+        cancelPreview(p)
         p.mode = Mode.DONE
         val line = p.line ?: return
         val x = line.xs[line.size - 1]
         val y = line.ys[line.size - 1]
         // A straight line can still be for a corner, if it leads away from the letters or makes no word.
-        val corner = cornerTowards(p, line)?.takeIf { !p.inPhrase && Glide.isStraight(line) }
-        val offLetters = y < previewSpace || geometry().keyAt(x, y)?.key?.let { isLetter(it) } != true
+        val corner = straightCorner(p, line)
         when {
-            corner != null && (offLetters || Glide.isFlick(line, time, settings.glideFlickMs)) -> fireCorner(p, corner)
+            corner != null && (isOffLetters(x, y) || Glide.isFlick(line, time, settings.glideFlickMs)) -> fireCorner(p, corner)
             // Letting go well above the keys cancels.
             y < previewSpace - dp(GLIDE_CANCEL_DP) -> Unit
             p.over != null || (p.inPhrase && !isWord(p.path)) -> Unit
             !listener.onGlide(p.path, glideKeys()) && corner != null -> fireCorner(p, corner)
         }
     }
+
+    private fun straightCorner(p: Pointer, line: GlidePath) = cornerTowards(p, line)?.takeIf { !p.inPhrase && Glide.isStraight(line) }
+
+    private fun isOffLetters(x: Float, y: Float) = y < previewSpace || geometry().keyAt(x, y)?.key?.let { isLetter(it) } != true
 
     private fun fireCorner(p: Pointer, corner: Corner) {
         p.corner = corner
@@ -1229,7 +1279,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         if (p.mode != Mode.PRESS && p.mode != Mode.DELETE_REPEAT) return
         p.mode = Mode.DELETE_REPEAT
         p.repeatCount++
-        listener.onDelete(DeleteOp.CHAR_BACK, 1, held = p.repeatCount > 1)
+        listener.onDelete(DeleteOp.CHAR_BACK, 1)
         scheduleNext(p, timing.deleteInterval(p.repeatCount)) { deleteRepeat(p) }
     }
 
@@ -1287,6 +1337,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         handler.postAtTime(r, atMs)
     }
 
+    private fun cancelPreview(p: Pointer) {
+        p.previewLater?.let { handler.removeCallbacks(it) }
+        p.previewLater = null
+    }
+
     private fun cancelPending(p: Pointer) {
         p.pending?.let { handler.removeCallbacks(it) }
         p.pending = null
@@ -1308,7 +1363,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         /** How much of the line is drawn while swiping a word, and how often the word above the keys is updated. */
         const val TRAIL_DP = 240f
         const val TRAIL_STEP_DP = 2.5f
-        const val GLIDE_PREVIEW_MS = 70L
+        const val GLIDE_PREVIEW_MS = 32L
 
         /** The shortest line that is a word after a space, in key widths. */
         const val LEAST_WORD = 0.7f
