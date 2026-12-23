@@ -14,7 +14,7 @@ class Lexicon(val words: List<String>, val home: Boolean = false) {
     /** The places of the words by their first and last letter, 26 x 26, most common first. */
     private val byEnds: Array<IntArray> = run {
         fun slot(word: String): Int {
-            if (word.length < 2) return -1
+            if (word.isEmpty()) return -1
             val first = word.first() - 'a'
             val last = word.last() - 'a'
             return if (first in 0..25 && last in 0..25) first * 26 + last else -1
@@ -33,7 +33,7 @@ class Lexicon(val words: List<String>, val home: Boolean = false) {
     /** The place of a [word] in lowercase, or null if it is not in the list. */
     fun rankOf(word: String): Int? {
         val folded = Pull.fold(word)
-        if (folded.length < 2 || folded.first() !in 'a'..'z' || folded.last() !in 'a'..'z') return null
+        if (folded.isEmpty() || folded.first() !in 'a'..'z' || folded.last() !in 'a'..'z') return null
         return between(folded.first() - 'a', folded.last() - 'a').firstOrNull { words[it].equals(word, ignoreCase = true) }
     }
 }

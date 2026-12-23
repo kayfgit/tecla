@@ -3,6 +3,8 @@ la
 que
 el
 en
+y
+a
 los
 no
 un
@@ -23,6 +25,7 @@ más
 si
 pero
 te
+o
 mi
 le
 este
@@ -77,6 +80,7 @@ mucho
 tan
 ver
 vida
+e
 ese
 han
 mismo
@@ -29994,7 +29998,3 @@ fortín
 gallagher
 gibbs
 giraba
-glasgow
-globe
-goebbels
-golpeados

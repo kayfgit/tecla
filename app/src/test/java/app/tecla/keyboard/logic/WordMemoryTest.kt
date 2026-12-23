@@ -54,4 +54,13 @@ class WordMemoryTest {
         assertEquals("Maria", WordMemory.finishedWord("ask Maria"))
         assertEquals("NASA", WordMemory.finishedWord("NASA"))
     }
+
+    @Test
+    fun `two-letter words are only learned from the word lists`() {
+        val memory = WordMemory()
+        memory.learn("hi", 3)
+        assertEquals(emptyMap<String, Int>(), memory.known)
+        memory.learn("hi", 3, listed = true)
+        assertEquals(mapOf("hi" to 3), WordMemory().apply { load(memory.save()) }.known)
+    }
 }

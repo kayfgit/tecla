@@ -9,8 +9,9 @@ class WordMemory(private val max: Int = 5000) {
 
     val size: Int get() = counts.size
 
-    fun learn(word: String, times: Int = 1) {
-        if (!isLearnable(word)) return
+    /** [listed] is whether the word is in a word list; only then can it have two letters. */
+    fun learn(word: String, times: Int = 1, listed: Boolean = false) {
+        if (!(if (listed) isPlain(word) else isLearnable(word))) return
         counts[word] = (counts[word] ?: 0) + times
         if (counts.size > max) forgetRarest()
     }
@@ -29,7 +30,7 @@ class WordMemory(private val max: Int = 5000) {
         for (line in saved.lineSequence()) {
             val count = line.substringAfterLast(' ', "").toIntOrNull() ?: continue
             val word = line.substringBeforeLast(' ')
-            if (isLearnable(word) && count > 0) counts[word] = (counts[word] ?: 0) + count
+            if (isPlain(word) && count > 0) counts[word] = (counts[word] ?: 0) + count
         }
     }
 
@@ -37,8 +38,10 @@ class WordMemory(private val max: Int = 5000) {
         const val MIN_COUNT = 2
 
         /** Only plain words: anything with digits or symbols could be a code, a password or a number. */
-        fun isLearnable(word: String): Boolean =
-            word.length in 3..32 && word.all { it.isLetter() || it == '\'' || it == '’' || it.isMark() }
+        fun isLearnable(word: String): Boolean = word.length >= 3 && isPlain(word)
+
+        private fun isPlain(word: String): Boolean =
+            word.length in 2..32 && word.all { it.isLetter() || it == '\'' || it == '’' || it.isMark() }
 
         private fun Char.isMark() = category == CharCategory.NON_SPACING_MARK || category == CharCategory.COMBINING_SPACING_MARK
 

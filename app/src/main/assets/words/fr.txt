@@ -2,12 +2,14 @@ de
 la
 le
 et
+à
 les
 est
 en
 des
 un
 que
+a
 pas
 une
 du
@@ -30,6 +32,7 @@ vous
 tu
 elle
 son
+y
 ai
 ou
 si
@@ -29995,6 +29998,3 @@ démembrement
 dépassées
 dépressifs
 désintoxication
-détournent
-déçois
-emparés
