@@ -22,6 +22,7 @@ import android.widget.LinearLayout
 import androidx.preference.PreferenceManager
 import app.tecla.keyboard.logic.Accents
 import app.tecla.keyboard.logic.ClipHistory
+import app.tecla.keyboard.logic.CursorRoom
 import app.tecla.keyboard.logic.DeleteOp
 import app.tecla.keyboard.logic.EditorText
 import app.tecla.keyboard.logic.LineEdits
@@ -62,6 +63,10 @@ class TeclaImeService :
     private var fieldPage = KeyboardPage.LETTERS
     private var selStart = 0
     private var selEnd = 0
+
+    /** How far the cursor can still slide, while it is sliding. */
+    private var cursorRoom: CursorRoom? = null
+    private var lastCursorMove = 0L
     private var pendingAccent: Accent? = null
     private val ctrl = ModifierLatch()
     private var alt = false
@@ -185,6 +190,7 @@ class TeclaImeService :
         emojiPane?.remembers = !isPrivateField(info)
         selStart = info.initialSelStart
         selEnd = info.initialSelEnd
+        cursorRoom = null
         // Ask for fresh insets each time the keyboard opens, so a stale navigation bar size never sticks.
         navFiller?.requestApplyInsets()
         applyTheme()
@@ -569,6 +575,54 @@ class TeclaImeService :
         startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    /**
+     * Calls [step] once for each step of [dx] or [dy], but only while there is text to move over: a
+     * field does not use an arrow key at the end of its text, so the page would scroll or lose the field.
+     */
+    private fun withinText(dx: Int, dy: Int, selecting: Boolean, step: () -> Unit) {
+        var steps = abs(dx) + abs(dy)
+        if (steps == 0) return
+        if (!settings.cursorStays || isTerminal()) return repeat(steps) { step() }
+        val now = SystemClock.uptimeMillis()
+        if (now - lastCursorMove > ROOM_LASTS_MS) cursorRoom = null
+        lastCursorMove = now
+        var room = cursorRoom
+        var justRead = false
+        while (steps > 0) {
+            if (room == null) {
+                // Apps that do not tell what is in the field get every step.
+                room = readCursorRoom(selecting) ?: return repeat(steps) { step() }
+                justRead = true
+            }
+            val taken = room.take(dx, dy, steps)
+            if (taken == 0 && justRead) break
+            repeat(taken) { step() }
+            steps -= taken
+            justRead = false
+            if (steps > 0) room = null
+        }
+        cursorRoom = room
+    }
+
+    private fun readCursorRoom(selecting: Boolean): CursorRoom? {
+        val ic = currentInputConnection ?: return null
+        // Android hands a key to the field one turn after the app gets it, so ask twice: the second
+        // answer comes after the field has used every arrow sent so far.
+        ic.getTextBeforeCursor(1, 0) ?: return null
+        val before = ic.getTextBeforeCursor(ROOM_CHARS, 0) ?: return null
+        val after = ic.getTextAfterCursor(ROOM_CHARS, 0) ?: return null
+        val selected = if (selecting || selStart != selEnd) ic.getSelectedText(0) ?: "" else ""
+        return when {
+            // The cursor is somewhere, yet there is no text: this app cannot be asked.
+            before.isEmpty() && after.isEmpty() && selected.isEmpty() && selStart > 0 -> null
+            selected.isEmpty() -> CursorRoom.around(before, after)
+            // Either end of the selection may be the one that moves.
+            selecting -> CursorRoom.around("$before$selected", "$selected$after")
+            // The first step only drops the selection.
+            else -> CursorRoom.around("", "", least = 1)
+        }
+    }
+
     override fun onCursorMove(dx: Int, dy: Int, selecting: Boolean) {
         otherKeyUsed()
         val meta = if (selecting) SHIFT_META else 0
@@ -577,8 +631,8 @@ class TeclaImeService :
         // Text fields only extend the selection while they see Shift held down (a Shift flag on the
         // arrow key alone is ignored), so press and release a real Shift key around the arrows.
         if (selecting) sendKeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, SHIFT_META)
-        repeat(abs(dx)) { sendKey(h, meta) }
-        repeat(abs(dy)) { sendKey(v, meta) }
+        withinText(dx, 0, selecting) { sendKey(h, meta) }
+        withinText(0, dy, selecting) { sendKey(v, meta) }
         if (selecting) sendKeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0)
     }
 
@@ -651,6 +705,13 @@ class TeclaImeService :
         ic.endBatchEdit()
     }
 
+    private fun jumpWord(dx: Int, code: Int, meta: Int) {
+        // A word is many letters, so look at the text again before and after.
+        cursorRoom = null
+        withinText(dx, 0, selecting = meta and KeyEvent.META_SHIFT_ON != 0) { sendShortcut(code, meta) }
+        cursorRoom = null
+    }
+
     override fun onEditCommand(command: EditCommand, selecting: Boolean) {
         val ic = currentInputConnection ?: return
         otherKeyUsed()
@@ -673,8 +734,8 @@ class TeclaImeService :
             EditCommand.LINE_UP -> change(LineEdits::moveUp)
             EditCommand.LINE_DOWN -> change(LineEdits::moveDown)
             EditCommand.NEW_LINE_BELOW -> change(LineEdits::newLineBelow)
-            EditCommand.WORD_LEFT -> sendShortcut(KeyEvent.KEYCODE_DPAD_LEFT, CTRL_META or move)
-            EditCommand.WORD_RIGHT -> sendShortcut(KeyEvent.KEYCODE_DPAD_RIGHT, CTRL_META or move)
+            EditCommand.WORD_LEFT -> jumpWord(-1, KeyEvent.KEYCODE_DPAD_LEFT, CTRL_META or move)
+            EditCommand.WORD_RIGHT -> jumpWord(1, KeyEvent.KEYCODE_DPAD_RIGHT, CTRL_META or move)
             EditCommand.LINE_START -> sendShortcut(KeyEvent.KEYCODE_MOVE_HOME, move)
             EditCommand.LINE_END -> sendShortcut(KeyEvent.KEYCODE_MOVE_END, move)
             EditCommand.TEXT_START -> sendShortcut(KeyEvent.KEYCODE_MOVE_HOME, CTRL_META or move)
@@ -688,6 +749,15 @@ class TeclaImeService :
         val clip = clips.items.getOrNull(index) ?: return
         otherKeyUsed()
         currentInputConnection?.commitText(clip, 1)
+    }
+
+    /** Terminals use the arrows for more than the text on screen, such as going back to earlier commands. */
+    private fun isTerminal(): Boolean {
+        val type = currentInputEditorInfo?.inputType ?: return true
+        val noSuggestions = type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
+        val visiblePassword = type and InputType.TYPE_MASK_VARIATION == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        return type == InputType.TYPE_NULL ||
+            (type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT && noSuggestions && visiblePassword)
     }
 
     private fun isEditor() = (currentInputEditorInfo?.inputType ?: InputType.TYPE_NULL) != InputType.TYPE_NULL
@@ -733,6 +803,12 @@ class TeclaImeService :
     }
 
     private companion object {
+        /** How much text to look at on each side of the cursor. */
+        const val ROOM_CHARS = 500
+
+        /** What was seen around the cursor is used for this long after it last moved. */
+        const val ROOM_LASTS_MS = 200L
+
         const val CONTEXT_CHARS = 2000
         const val WORD_CHARS = 64
 

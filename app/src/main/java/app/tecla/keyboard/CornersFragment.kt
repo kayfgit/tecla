@@ -66,7 +66,8 @@ class CornersFragment : Fragment(R.layout.fragment_corners) {
 
     override fun onResume() {
         super.onResume()
-        requireActivity().findViewById<TextView>(R.id.settings_title).text = requireArguments().getString(SettingsActivity.SECTION)
+        val title = requireArguments().getString(SettingsActivity.SECTION)
+        (requireActivity() as SettingsActivity).showTitle(SettingsSpec.sections.first { it.title == title })
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

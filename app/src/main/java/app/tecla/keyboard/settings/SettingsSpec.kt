@@ -1,5 +1,8 @@
 package app.tecla.keyboard.settings
 
+import androidx.annotation.ColorInt
+import androidx.annotation.DrawableRes
+import app.tecla.keyboard.R
 import app.tecla.keyboard.logic.CursorSpeed
 import app.tecla.keyboard.model.Corner
 import app.tecla.keyboard.model.CornerCodec
@@ -71,7 +74,14 @@ data class CornerSetting(val spot: String, val corner: Corner, val default: KeyA
         source.string(key)?.takeIf { CornerCodec.isValid(it) }.let { if (it == null) default else CornerCodec.decode(it) }
 }
 
-data class Section(val title: String, val summary: String, val items: List<Setting>)
+/** A page of settings, with the icon and color it has in the list of pages. */
+data class Section(
+    val title: String,
+    val summary: String,
+    @param:DrawableRes val icon: Int,
+    @param:ColorInt val color: Int,
+    val items: List<Setting>
+)
 
 /**
  * Every setting, with its default, limits and the text shown on the settings screen. The defaults
@@ -257,6 +267,12 @@ object SettingsSpec {
         80,
         "dp"
     )
+    val CURSOR_STAYS = Toggle(
+        "cursor_stays",
+        "Stay in the text field",
+        "Stop at the start and end of the text, instead of scrolling the page or jumping to another field",
+        true
+    )
     val TWO_FINGER_SELECT =
         Toggle(
             "two_finger_select",
@@ -338,57 +354,108 @@ object SettingsSpec {
         Corner.entries.map { CornerSetting(spot, it, corners[it]) }
     }
 
-    val sections = listOf(
-        Section(
-            "Look",
-            "Theme, key size, corner symbols",
-            listOf(THEME, KEY_HEIGHT, KEY_HEIGHT_LANDSCAPE, LABEL_SIZE, KEY_PREVIEW, CORNER_HINTS, HINT_STRENGTH, ENTER_LABELS)
+    /** The pages in the order they are listed, in groups that belong together. */
+    val groups = listOf(
+        listOf(
+            Section(
+                "Look",
+                "Theme, key size, corner symbols",
+                R.drawable.ic_settings_look,
+                0xFFAF52DE.toInt(),
+                listOf(THEME, KEY_HEIGHT, KEY_HEIGHT_LANDSCAPE, LABEL_SIZE, KEY_PREVIEW, CORNER_HINTS, HINT_STRENGTH, ENTER_LABELS)
+            ),
+            Section(
+                "Layout",
+                "QWERTY, QWERTZ, AZERTY, Dvorak, Colemak…",
+                R.drawable.ic_settings_layout,
+                0xFF007AFF.toInt(),
+                listOf(LETTER_LAYOUT)
+            ),
+            Section("Corner symbols", "Choose what is in every key's corners", R.drawable.ic_settings_corners, 0xFF5856D6.toInt(), CORNERS)
         ),
-        Section("Layout", "QWERTY, QWERTZ, AZERTY, Dvorak, Colemak…", listOf(LETTER_LAYOUT)),
-        Section("Corner symbols", "Choose what is in every key's corners", CORNERS),
-        Section(
-            "Typing",
-            "Vibration, capitals, corner swipes",
-            listOf(HAPTICS, AUTO_CAPS, SHIFT_AFTER_AUTO_CAPS, NUMBERS_PAGE, CORNER_SWIPES, CORNER_SWIPE_DISTANCE, NAVIGATION_CORNERS)
-        ),
-        Section(
-            "Hold to repeat",
-            "Delays and speeds for keys and delete",
-            listOf(
-                KEY_REPEAT,
-                KEY_REPEAT_DELAY,
-                KEY_REPEAT_RATE,
-                DELETE_REPEAT,
-                DELETE_REPEAT_DELAY,
-                DELETE_REPEAT_RATE,
-                DELETE_FAST_RATE,
-                DELETE_FAST_AFTER
+        listOf(
+            Section(
+                "Typing",
+                "Vibration, capitals, corner swipes",
+                R.drawable.ic_settings_typing,
+                0xFF2FA84F.toInt(),
+                listOf(HAPTICS, AUTO_CAPS, SHIFT_AFTER_AUTO_CAPS, NUMBERS_PAGE, CORNER_SWIPES, CORNER_SWIPE_DISTANCE, NAVIGATION_CORNERS)
+            ),
+            Section(
+                "Hold to repeat",
+                "Delays and speeds for keys and delete",
+                R.drawable.ic_settings_repeat,
+                0xFFF08A00.toInt(),
+                listOf(
+                    KEY_REPEAT,
+                    KEY_REPEAT_DELAY,
+                    KEY_REPEAT_RATE,
+                    DELETE_REPEAT,
+                    DELETE_REPEAT_DELAY,
+                    DELETE_REPEAT_RATE,
+                    DELETE_FAST_RATE,
+                    DELETE_FAST_AFTER
+                )
+            ),
+            Section(
+                "Delete swipes",
+                "Words, lines and letters forward",
+                R.drawable.ic_edit_delete,
+                0xFFFF3B30.toInt(),
+                listOf(DELETE_SWIPES, DELETE_SWIPE_DISTANCE, DELETE_SWIPE_REPEAT, WORD_REPEAT_INTERVAL)
             )
         ),
-        Section(
-            "Delete swipes",
-            "Words, lines and letters forward",
-            listOf(DELETE_SWIPES, DELETE_SWIPE_DISTANCE, DELETE_SWIPE_REPEAT, WORD_REPEAT_INTERVAL)
+        listOf(
+            Section(
+                "Space bar",
+                "Moving the cursor",
+                R.drawable.ic_settings_space,
+                0xFF0E9FB5.toInt(),
+                listOf(
+                    TRACKPAD,
+                    TRACKPAD_LONG_PRESS,
+                    TRACKPAD_SLIDE_DISTANCE,
+                    CURSOR_STEP_X,
+                    CURSOR_STEP_Y,
+                    CURSOR_STAYS,
+                    TWO_FINGER_SELECT
+                )
+            ),
+            Section(
+                "Finish words",
+                "Swipe up on space to complete, accent or fix a word",
+                R.drawable.ic_settings_words,
+                0xFFFF2D55.toInt(),
+                listOf(PULL, PULL_DISTANCE, PULL_CHOICES, PULL_SPACE, LEARN_WORDS) + WORD_LANGUAGES.values
+            ),
+            Section(
+                "Edit panel",
+                "Hold space to copy, paste, undo, move lines…",
+                R.drawable.ic_settings_panel,
+                0xFF007AFF.toInt(),
+                listOf(EDIT_KEYS, CLIP_COUNT) + EDIT_COMMANDS.values
+            )
         ),
-        Section(
-            "Space bar",
-            "Moving the cursor",
-            listOf(TRACKPAD, TRACKPAD_LONG_PRESS, TRACKPAD_SLIDE_DISTANCE, CURSOR_STEP_X, CURSOR_STEP_Y, TWO_FINGER_SELECT)
-        ),
-        Section(
-            "Finish words",
-            "Swipe up on space to complete, accent or fix a word",
-            listOf(PULL, PULL_DISTANCE, PULL_CHOICES, PULL_SPACE, LEARN_WORDS) + WORD_LANGUAGES.values
-        ),
-        Section(
-            "Edit panel",
-            "Hold space to copy, paste, undo, move lines…",
-            listOf(EDIT_KEYS, CLIP_COUNT) + EDIT_COMMANDS.values
-        ),
-        Section("Shortcuts", "Ctrl and shift", listOf(CTRL_HOLD, SHORTCUT_SHIFT)),
-        Section("Fn key", "Holding it for the keyboard picker", listOf(FN_LONG_PRESS, FN_LONG_PRESS_TIME)),
-        Section("Emoji", "Recent emoji", listOf(EMOJI_RECENTS))
+        listOf(
+            Section(
+                "Shortcuts",
+                "Ctrl and shift",
+                R.drawable.ic_settings_shortcuts,
+                0xFFF08A00.toInt(),
+                listOf(CTRL_HOLD, SHORTCUT_SHIFT)
+            ),
+            Section(
+                "Fn key",
+                "Holding it for the keyboard picker",
+                R.drawable.ic_settings_fn,
+                0xFF6C6C70.toInt(),
+                listOf(FN_LONG_PRESS, FN_LONG_PRESS_TIME)
+            ),
+            Section("Emoji", "Recent emoji", R.drawable.ic_settings_emoji, 0xFFD99A00.toInt(), listOf(EMOJI_RECENTS))
+        )
     )
+
+    val sections = groups.flatten()
 
     val all: List<Setting> = sections.flatMap { it.items }
 }

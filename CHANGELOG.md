@@ -99,6 +99,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 - Words on keys and buttons start with a capital letter (Space, Ctrl, Esc).
+- Moving the cursor with the space bar stops at the start and end of the text.
+  Going further used to scroll the page or jump out of the field. Terminals
+  still get every arrow. Can be turned off (Settings, Space bar).
+- The settings screen has colored icons and groups its rows in cards; the edit
+  panel's page shows the icon of each button.
 - The settings screen opens a page per topic instead of one long list.
 - Corner symbols are easier to read in the light and dark themes, and "esc" no
   longer overlaps the tail of the q.
