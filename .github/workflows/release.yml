@@ -1,0 +1,79 @@
+name: Release
+
+# Pushing a tag such as v0.3.0 publishes that version with its installer (APK).
+# Running it by hand from the Actions tab only builds the installer, to try it before releasing.
+# See docs/RELEASING.md.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version and release notes
+        id: version
+        run: |
+          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          [ "$GITHUB_REF_TYPE" = tag ] || exit 0
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but versionName in app/build.gradle.kts is $version."
+            exit 1
+          fi
+          awk -v heading="## [$version]" 'index($0, heading) == 1 { on = 1; next } on && /^## \[/ { exit } on' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has nothing under ## [$version]."
+            exit 1
+          fi
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::The signing key is missing. See docs/RELEASING.md."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode --ignore-garbage > "$RUNNER_TEMP/release.keystore"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      # Robolectric downloads Android itself while the tests run; keep it so a slow server cannot fail them.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('app/build.gradle.kts', 'app/src/test/resources/robolectric.properties') }}
+          restore-keys: robolectric-
+      - name: Checks
+        run: ./gradlew ktlintCheck testDebugUnitTest lintDebug
+      - name: Build the installer
+        env:
+          TECLA_KEYSTORE: ${{ runner.temp }}/release.keystore
+          TECLA_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          ./gradlew assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "tecla-$VERSION.apk"
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "tecla-$VERSION.apk"
+          sha256sum "tecla-$VERSION.apk" > "tecla-$VERSION.apk.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tecla-release
+          path: tecla-*.apk*
+      - name: Publish
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" tecla-*.apk* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" tecla-*.apk* --verify-tag --title "Tecla $GITHUB_REF_NAME" --notes-file notes.md
+          fi
