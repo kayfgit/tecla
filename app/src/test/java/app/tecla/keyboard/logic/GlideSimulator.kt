@@ -1,5 +1,6 @@
 package app.tecla.keyboard.logic
 
+import app.tecla.keyboard.model.KeyAction
 import app.tecla.keyboard.model.KeyboardGeometry
 import app.tecla.keyboard.model.Layouts
 import app.tecla.keyboard.model.LetterLayout
@@ -17,21 +18,46 @@ class GlideSimulator(layout: LetterLayout = LetterLayout.QWERTY, private val den
     private val centers = geometry.keys.filter { it.key.label.length == 1 }
         .associate { it.key.label[0] to (it.cell.centerX to it.cell.centerY) }
     private val unit = 40.5f * density
+    val width = 411f * density
     val keys = GlideKeys(centers, unit)
 
-    /** [miss] and [bend] are in key widths; [cut] is how strongly corners are cut. */
-    fun draw(word: String, miss: Float = 0f, cut: Int = 3, random: Random = Random(1)): GlidePath {
+    private val space = geometry.keys.first { it.key.action == KeyAction.Space }.cell
+
+    /**
+     * [miss] is how far letters are missed in key widths; [cut] is how strongly corners are cut. A new
+     * word after a space in [text] starts after a rest of [restMs], or after sliding over the space bar
+     * if that is 0. [hesitate] is how likely the finger rests on a letter for no reason.
+     */
+    fun draw(
+        text: String,
+        miss: Float = 0f,
+        cut: Int = 3,
+        random: Random = Random(1),
+        restMs: Long = 0,
+        hesitate: Float = 0f,
+        offset: Pair<Float, Float> = 0f to 0f
+    ): GlidePath {
         fun off(size: Float) = random.nextGaussian().toFloat() * size * unit
-        val folded = Pull.fold(word)
         val shift = if (miss == 0f) 0f to 0f else off(0.1f) to off(0.12f)
-        val aims = folded.filterIndexed { i, c -> i == 0 || folded[i - 1] != c }.map {
-            val (x, y) = centers.getValue(it)
-            (x + shift.first + off(miss)) to (y + shift.second + off(miss))
+        val rests = HashMap<Int, Long>()
+        val aims = ArrayList<Pair<Float, Float>>()
+        for ((n, word) in text.split(" ").withIndex()) {
+            if (n > 0 && restMs > 0) rests[aims.size - 1] = restMs
+            if (n > 0 && restMs == 0L) aims += (space.centerX + off(0.5f)) to space.centerY
+            val folded = Pull.fold(word)
+            folded.forEachIndexed { i, c ->
+                if (i > 0 && folded[i - 1] == c) return@forEachIndexed
+                val (x, y) = centers.getValue(c)
+                if (i > 0 && i < folded.length - 1 && random.nextFloat() < hesitate) rests[aims.size] = 200L + random.nextInt(250)
+                aims += (x + shift.first + off(miss) + offset.first * unit) to (y + shift.second + off(miss) + offset.second * unit)
+            }
         }
-        // More points where the finger is slow, near the letters.
+        // More points where the finger is slow, near the letters. One every 12 ms.
         val points = ArrayList<Pair<Float, Float>>()
         repeat(4) { points += aims.first() }
-        for ((a, b) in aims.zipWithNext()) {
+        for (n in 1 until aims.size) {
+            val (a, b) = aims[n - 1] to aims[n]
+            rests[n - 1]?.let { ms -> repeat((ms / 12).toInt()) { points += a } }
             val (dx, dy) = b.first - a.first to b.second - a.second
             val steps = max(4, (4 + hypot(dx, dy) / unit * 3).toInt())
             val bend = if (miss == 0f) 0f else random.nextGaussian().toFloat() * 0.08f
@@ -54,8 +80,26 @@ class GlideSimulator(layout: LetterLayout = LetterLayout.QWERTY, private val den
                 y += points[j].second * w
                 weight += w
             }
-            path.add(x / weight, y / weight)
+            path.add(x / weight, y / weight, i * 12L)
         }
         return path
+    }
+
+    /** Divides a line at the space bar, like the keyboard does. */
+    fun words(path: GlidePath): List<GlidePath> {
+        val found = ArrayList<GlidePath>()
+        var current = GlidePath()
+        var onSpace = false
+        for (i in 0 until path.size) {
+            val now = Glide.isWellInside(space, path.xs[i], path.ys[i])
+            if (now && !onSpace) {
+                current.openEnd = true
+                found += current
+            }
+            if (!now && onSpace) current = GlidePath(openStart = true)
+            if (!now) current.add(path.xs[i], path.ys[i], path.times[i])
+            onSpace = now
+        }
+        return found + current
     }
 }

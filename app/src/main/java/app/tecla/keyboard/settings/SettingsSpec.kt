@@ -291,12 +291,45 @@ object SettingsSpec {
     val GLIDE_DISTANCE = Slider(
         "glide_distance",
         "Where a word starts",
-        "How far a swipe towards a corner symbol may go before it counts as a word, in dp. " +
-            "Raise it if corner symbols turn into words",
+        "How far a slower swipe towards a corner symbol may go before it counts as a word, in dp",
         60,
         30,
         120,
         "dp"
+    )
+    val GLIDE_FLICK = Slider(
+        "glide_flick",
+        "Quick swipes are corners",
+        "A straight swipe quicker than this types the corner symbol, however far it goes, unless it stops on a letter. " +
+            "Raise it if corner symbols turn into words, lower it if short words turn into symbols; 0 turns this off",
+        250,
+        0,
+        400,
+        "ms",
+        step = 25
+    )
+    val GLIDE_PHRASES = Toggle(
+        "glide_phrases",
+        "Several words in one swipe",
+        "Slide over the space bar to start the next word, or over delete to take the last one back, without lifting the finger",
+        true
+    )
+    val GLIDE_REST = Slider(
+        "glide_rest",
+        "Rest for the next word",
+        "Rest on the last letter of a word for this long, then go straight on to the next word without the space bar. " +
+            "Raise it if words break in two; 0 turns this off",
+        300,
+        0,
+        800,
+        "ms",
+        step = 25
+    )
+    val GLIDE_LEARN = Toggle(
+        "glide_learn",
+        "Learn how you swipe",
+        "Where your finger lands, the languages you write and the words you correct. Kept only on this phone",
+        true
     )
     val GLIDE_SPACE = Toggle(
         "glide_space",
@@ -306,6 +339,7 @@ object SettingsSpec {
     )
     val GLIDE_DELETE = Toggle("glide_delete", "Delete the whole word", "Delete right after a swiped word removes all of it", true)
     val GLIDE_TRAIL = Toggle("glide_trail", "Show the line", "Draw the line of the finger over the keys", true)
+    val GLIDE_TRAIL_WIDTH = Slider("glide_trail_width", "Thickness of the line", "In dp", 9, 2, 20, "dp")
     val GLIDE_PREVIEW = Toggle("glide_preview", "Show the word while swiping", "Above the keys, before you lift the finger", true)
 
     // ------------------------------------------------------------ finishing words
@@ -413,7 +447,19 @@ object SettingsSpec {
                 "Slide through the letters to write a word",
                 R.drawable.ic_settings_glide,
                 0xFF007AFF.toInt(),
-                listOf(GLIDE, GLIDE_DISTANCE, GLIDE_SPACE, GLIDE_DELETE, GLIDE_TRAIL, GLIDE_PREVIEW)
+                listOf(
+                    GLIDE,
+                    GLIDE_PHRASES,
+                    GLIDE_REST,
+                    GLIDE_LEARN,
+                    GLIDE_FLICK,
+                    GLIDE_DISTANCE,
+                    GLIDE_SPACE,
+                    GLIDE_DELETE,
+                    GLIDE_TRAIL,
+                    GLIDE_TRAIL_WIDTH,
+                    GLIDE_PREVIEW
+                )
             ),
             Section(
                 "Hold to repeat",

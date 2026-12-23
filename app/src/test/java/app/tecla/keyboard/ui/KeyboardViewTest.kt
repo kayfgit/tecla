@@ -46,7 +46,7 @@ class KeyboardViewTest {
         override fun onCtrlUp(tapped: Boolean) {
             events += if (tapped) "Ctrl up" else "Ctrl off"
         }
-        override fun onDelete(op: DeleteOp, count: Int) {
+        override fun onDelete(op: DeleteOp, count: Int, held: Boolean) {
             events += "Delete"
         }
         override fun onShowKeyboardPicker() = Unit
@@ -63,8 +63,13 @@ class KeyboardViewTest {
         }
         override fun onGlideStart() = Unit
         override fun onGlideMove(path: GlidePath, keys: GlideKeys): String? = null
-        override fun onGlide(path: GlidePath, keys: GlideKeys) {
+        override fun onGlide(path: GlidePath, keys: GlideKeys): Boolean {
             events += "word"
+            return true
+        }
+
+        override fun onGlideBack(path: GlidePath, keys: GlideKeys) {
+            events += "back"
         }
     }
     private var pullWords = listOf("best", "right", "left")

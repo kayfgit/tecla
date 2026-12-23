@@ -25,13 +25,17 @@ import app.tecla.keyboard.logic.ClipHistory
 import app.tecla.keyboard.logic.CursorRoom
 import app.tecla.keyboard.logic.DeleteOp
 import app.tecla.keyboard.logic.EditorText
+import app.tecla.keyboard.logic.GlideContext
 import app.tecla.keyboard.logic.GlideDecoder
+import app.tecla.keyboard.logic.GlideHabits
 import app.tecla.keyboard.logic.GlideKeys
 import app.tecla.keyboard.logic.GlidePath
 import app.tecla.keyboard.logic.GlidedWord
 import app.tecla.keyboard.logic.LineEdits
 import app.tecla.keyboard.logic.ModifierLatch
 import app.tecla.keyboard.logic.OwnWord
+import app.tecla.keyboard.logic.PhraseDecoder
+import app.tecla.keyboard.logic.PhraseWord
 import app.tecla.keyboard.logic.Pull
 import app.tecla.keyboard.logic.ShiftController
 import app.tecla.keyboard.logic.ShiftMode
@@ -86,9 +90,11 @@ class TeclaImeService :
     /** Whether the last thing typed was the space added after a finished word, which punctuation removes. */
     private var autoSpaced = false
 
-    /** The word written by the last swipe, until something else is done. */
-    private var glided: GlidedWord? = null
-    private var glideContext: GlideContext? = null
+    /** The words written by the last swipes, until something else is done, and the keys they were swiped on. */
+    private val glided = ArrayList<GlidedWord>()
+    private var glideKeys: GlideKeys? = null
+    private var rejected: Rejected? = null
+    private var swipe: Swipe? = null
 
     // Kept in a field: SharedPreferences only holds listeners weakly.
     private val settingsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> loadSettings() }
@@ -197,7 +203,8 @@ class TeclaImeService :
             showEmoji(false)
         }
         autoSpaced = false
-        glided = null
+        glided.clear()
+        rejected = null
         emojiPane?.remembers = !isPrivateField(info)
         selStart = info.initialSelStart
         selEnd = info.initialSelEnd
@@ -530,7 +537,7 @@ class TeclaImeService :
         render()
     }
 
-    override fun onDelete(op: DeleteOp, count: Int) {
+    override fun onDelete(op: DeleteOp, count: Int, held: Boolean) {
         val ic = currentInputConnection ?: return
         if (pendingAccent != null) {
             // Delete cancels a pending accent instead of deleting text.
@@ -539,7 +546,8 @@ class TeclaImeService :
             return
         }
         val meta = if (op == DeleteOp.CHAR_BACK) consumeModifiers() else 0
-        if (op == DeleteOp.CHAR_BACK && meta == 0 && deleteGlided(ic)) return
+        // Holding delete goes on letter by letter, or whole sentences would be gone in a moment.
+        if (op == DeleteOp.CHAR_BACK && meta == 0 && !held && settings.glideDelete && takeBackGlided(ic)) return
         otherKeyUsed()
         when (op) {
             DeleteOp.CHAR_BACK -> {
@@ -656,58 +664,110 @@ class TeclaImeService :
 
     // ---------------------------------------------------------------- swipe typing
 
-    /** What a swipe is judged by besides its line, looked up once as it starts. */
-    private class GlideContext(
-        val decoder: GlideDecoder,
-        val languages: List<Float>,
-        val own: List<OwnWord>,
-        /** The space the word needs before it, and whether it starts a sentence once it has that. */
+    /** What is known about the swipe being made, looked up once as it starts. */
+    private class Swipe(
+        val decoder: PhraseDecoder,
+        /** The space the first word needs before it, and whether it starts a sentence once it has that. */
         val lead: String,
-        val startsSentence: Boolean
+        val startsSentence: Boolean,
+        /** Words just deleted here. */
+        val rejected: List<String>
     )
+
+    /** Words deleted right before the cursor, which the next swipe there probably does not mean either. */
+    private class Rejected(val words: List<String>, val before: String, val at: Long)
 
     private fun canGlide(): Boolean {
         val info = currentInputEditorInfo
         return settings.glide && page == KeyboardPage.LETTERS && isTextField(info) && !isPasswordField(info) && !ctrl.isOn && !alt
     }
 
+    /** Swiping is a different movement on each layout and with the phone on its side. */
+    private fun glidePlace() = "${settings.letterLayout}-${resources.configuration.orientation}"
+
     override fun onGlideStart() {
-        glideContext = null
+        swipe = null
     }
 
-    override fun onGlideMove(path: GlidePath, keys: GlideKeys): String? = decode(path, keys, 1).firstOrNull()
+    override fun onGlideMove(path: GlidePath, keys: GlideKeys): String? =
+        decode(path, keys, 1).joinToString(" ") { it.choices.first() }.ifEmpty { null }
 
-    override fun onGlide(path: GlidePath, keys: GlideKeys) {
-        val choices = decode(path, keys, GLIDE_CHOICES)
-        val lead = glideContext?.lead.orEmpty()
-        glideContext = null
-        val word = choices.firstOrNull() ?: return
+    override fun onGlide(path: GlidePath, keys: GlideKeys): Boolean {
+        val words = decode(path, keys, GLIDE_CHOICES)
+        write(words, keys)
+        return words.isNotEmpty()
+    }
+
+    override fun onGlideBack(path: GlidePath, keys: GlideKeys) {
         val ic = currentInputConnection ?: return
-        settleGlided()
+        // Straight here from the space bar, or only off delete and back: it is about the word already written.
+        val began = path.size > 1 && !path.isStraightFrom(0) && path.reachFrom(0) > keys.unit * LEAST_REACH
+        if (path.openStart && !began) {
+            swipe = null
+            takeBackGlided(ic)
+            return
+        }
+        // After a rest, going straight to delete is not part of the word.
+        val rest = path.rests(settings.glideRestMs, keys.unit * PhraseDecoder.REST_RADIUS).lastOrNull()
+            ?.takeIf { settings.glideRestMs > 0 && !it.atStart && path.isStraightFrom(it.index) }
+        val line = if (rest == null) path else path.part(0, rest.index, path.openStart, openEnd = false)
+        val words = decode(line, keys, GLIDE_CHOICES)
+        val before = swipe?.rejected.orEmpty()
+        write(words.dropLast(1), keys)
+        words.lastOrNull()?.let { reject((if (words.size == 1) before else emptyList()) + it.choices.first()) }
+    }
+
+    /** Writes the words of a swipe at the cursor. */
+    private fun write(words: List<PhraseWord>, keys: GlideKeys) {
+        val swipe = swipe
+        this.swipe = null
+        val ic = currentInputConnection ?: return
+        if (words.isEmpty() || swipe == null) return
         pendingAccent = null
+        rejected = null
         val prose = isProseField(currentInputEditorInfo)
         val spaceFollows = ic.getTextAfterCursor(1, 0)?.firstOrNull()?.isWhitespace() == true
-        val trail = if (prose && settings.glideSpace && !spaceFollows) " " else ""
-        val written = GlidedWord(lead, word, trail, choices)
-        ic.commitText(written.written, 1)
-        glided = written
-        autoSpaced = trail.isNotEmpty()
+        words.forEachIndexed { i, word ->
+            val trail = if (prose && settings.glideSpace && !(spaceFollows && i == words.size - 1)) " " else ""
+            val lead = if (i == 0) {
+                swipe.lead
+            } else if (prose && !settings.glideSpace) {
+                " "
+            } else {
+                ""
+            }
+            // What was deleted before stays in reach, as it may have been right after all.
+            val instead = if (i == 0) swipe.rejected else emptyList()
+            val choices = (word.choices + instead).distinctBy { it.lowercase() }
+            val written = GlidedWord(lead, word.choices.first(), trail, choices, instead, word.path)
+            ic.commitText(written.written, 1)
+            glided += written
+            autoSpaced = trail.isNotEmpty()
+        }
+        glideKeys = keys
+        while (glided.size > GLIDED_KEPT) learnGlided(glided.removeAt(0))
         shift.onCharacterTyped()
         render()
     }
 
-    private fun decode(path: GlidePath, keys: GlideKeys, limit: Int): List<String> {
-        val context = glideContext ?: glideContext(keys).also { glideContext = it }
-        return context.decoder.decode(path, words.lexicons, context.languages, context.own, limit).map {
-            when {
-                shift.mode == ShiftMode.LOCKED -> it.uppercase()
-                shift.isUpperCase || context.startsSentence -> it.replaceFirstChar { c -> c.uppercaseChar() }
-                else -> it
-            }
-        }.distinct()
+    private fun decode(path: GlidePath, keys: GlideKeys, limit: Int): List<PhraseWord> {
+        val now = swipe ?: startSwipe(keys).also { swipe = it }
+        return now.decoder.decode(path, limit).mapIndexed { i, word ->
+            val capital = i == 0 && (shift.isUpperCase || now.startsSentence)
+            PhraseWord(
+                word.choices.map {
+                    when {
+                        shift.mode == ShiftMode.LOCKED -> it.uppercase()
+                        capital -> it.replaceFirstChar { c -> c.uppercaseChar() }
+                        else -> it
+                    }
+                }.distinct(),
+                word.path
+            )
+        }
     }
 
-    private fun glideContext(keys: GlideKeys): GlideContext {
+    private fun startSwipe(keys: GlideKeys): Swipe {
         val ic = currentInputConnection
         val before = ic?.getTextBeforeCursor(ROOM_CHARS, 0) ?: ""
         val after = ic?.getTextAfterCursor(ROOM_CHARS, 0) ?: ""
@@ -719,70 +779,109 @@ class TeclaImeService :
             if (WordMemory.isLearnable(word) && lexicons.none { it.rankOf(word) != null }) own += OwnWord(word, GlideDecoder.NEARBY_PRIOR)
         }
         for ((word, count) in words.learned) own += OwnWord(word, GlideDecoder.learnedPrior(count))
+        val habits = if (settings.glideLearn) words.habits.also(::learnLanguagesOnce) else GlideHabits()
+        val gone = rejected?.takeIf {
+            SystemClock.uptimeMillis() - it.at < REJECTED_LASTS_MS &&
+                before.trimEnd().endsWith(it.before) &&
+                it.before.isEmpty() == before.isBlank()
+        }?.words.orEmpty()
+        val context = GlideContext(
+            lexicons,
+            GlideDecoder.languagePriors(lexicons, habits.languagePriors(words.lexiconsByLanguage), nearby),
+            own,
+            habits.corrections(),
+            gone.mapTo(HashSet()) { it.lowercase() }
+        )
+        val decoder = GlideDecoder(keys, habits.aim(glidePlace()))
         val info = currentInputEditorInfo
         val lead = if (isProseField(info)) GlidedWord.leadAfter(before) else ""
         // Android only asks for a capital once there is a space after the sentence, which is yet to come.
         val sentences = settings.autoCaps && info.inputType and InputType.TYPE_TEXT_FLAG_CAP_SENTENCES != 0
         val startsSentence = sentences && lead.isNotEmpty() && before.last() in SENTENCE_ENDS
-        return GlideContext(GlideDecoder(keys), GlideDecoder.languagePriors(lexicons, nearby), own, lead, startsSentence)
+        return Swipe(PhraseDecoder(decoder, keys, context, settings.glideRestMs), lead, startsSentence, gone)
+    }
+
+    /** The first time, the words typed so far tell which languages the user writes. */
+    private fun learnLanguagesOnce(habits: GlideHabits) {
+        if (habits.knowsLanguages || !settings.learnWords) return
+        val often = words.learned.entries.sortedByDescending { it.value }.take(FIRST_WORDS)
+        for ((word, _) in often) habits.learnLanguage(word, words.lexiconsByLanguage)
+        if (often.isNotEmpty()) words.habitsChanged()
     }
 
     /** The last swiped word, if it is still right before the cursor. */
     private fun standingGlided(): GlidedWord? {
-        val last = glided ?: return null
+        val last = glided.lastOrNull() ?: return null
         if (selStart != selEnd) return null
         val before = currentInputConnection?.getTextBeforeCursor(last.written.length, 0)?.toString()
         return last.takeIf { it.written == before }
     }
 
-    /** Deletes a word that was just swiped as a whole. Returns whether there was one. */
-    private fun deleteGlided(ic: InputConnection): Boolean {
-        val last = if (settings.glideDelete) standingGlided() else null
-        if (last == null) return false
+    /** Deletes the last swiped word as a whole, after which the one before it is the last. Returns whether there was one. */
+    private fun takeBackGlided(ic: InputConnection): Boolean {
+        val last = standingGlided() ?: return false
         // Not kept, so not learned either.
-        glided = null
+        glided.removeAt(glided.size - 1)
         ic.deleteSurroundingText(last.written.length, 0)
-        otherKeyUsed()
+        reject(last.instead + last.word)
+        autoSpaced = glided.lastOrNull()?.trail?.isNotEmpty() == true
+        shift.onOtherKey()
+        render()
         return true
+    }
+
+    private fun reject(words: List<String>) {
+        val before = currentInputConnection?.getTextBeforeCursor(REJECTED_CHARS, 0)?.toString().orEmpty()
+        rejected = Rejected(words, before.trimEnd(), SystemClock.uptimeMillis())
     }
 
     private fun replaceGlided(last: GlidedWord, word: String) {
         val ic = currentInputConnection ?: return
-        val new = last.copy(word = word)
+        val new = last.copy(word = word, instead = last.instead.filter { it != word } + last.word)
         ic.beginBatchEdit()
         ic.deleteSurroundingText(last.written.length, 0)
         ic.commitText(new.written, 1)
         ic.endBatchEdit()
-        glided = new
+        glided[glided.size - 1] = new
         autoSpaced = new.trail.isNotEmpty()
         render()
     }
 
     /** Whatever was swiped was meant, as the user went on: remember it. */
     private fun settleGlided() {
-        val last = glided ?: return
-        glided = null
-        if (!learnsHere()) return
-        // Without a space after it, the word is learned when something ends it, like a typed one.
-        if (last.trail.isEmpty()) return
+        if (glided.isEmpty()) return
+        val all = glided.toList()
+        glided.clear()
+        all.forEach(::learnGlided)
+    }
+
+    private fun learnGlided(last: GlidedWord) {
+        if (!isLearningField()) return
         // A capital from shift says nothing about the word; lists know which words have one.
-        val word = last.word
-        val known = words.lexicons.firstNotNullOfOrNull { lexicon -> lexicon.rankOf(word)?.let { lexicon.words[it] } }
-        words.learn(known ?: word)
+        val known = words.lexicons.firstNotNullOfOrNull { lexicon -> lexicon.rankOf(last.word)?.let { lexicon.words[it] } }
+        // Without a space after it, the word is learned when something ends it, like a typed one.
+        if (settings.learnWords && last.trail.isNotEmpty()) words.learn(known ?: last.word, listed = known != null)
+        val (path, keys) = (last.path ?: return) to (glideKeys ?: return)
+        if (!settings.glideLearn) return
+        val habits = words.habits
+        val corrected = last.instead.isNotEmpty()
+        habits.learnAim(glidePlace(), keys, path, last.word, if (corrected) 2f else 1f)
+        for (wrong in last.instead) habits.correct(wrong, last.word)
+        habits.learnLanguage(last.word, words.lexiconsByLanguage)
+        words.habitsChanged()
     }
 
     // ---------------------------------------------------------------- finishing words
 
     /** Remembers the word before the cursor when a space, punctuation or return ends it. */
     private fun learnFinishedWord(ic: InputConnection) {
-        if (!learnsHere()) return
+        if (!settings.learnWords || !(settings.pull || settings.glide) || !isLearningField()) return
         val before = ic.getTextBeforeCursor(WORD_CHARS, 0) ?: return
         WordMemory.finishedWord(before)?.let { words.learn(it) }
     }
 
-    /** Whether words typed in this field may be remembered. */
-    private fun learnsHere(): Boolean {
-        if (!settings.learnWords || !(settings.pull || settings.glide)) return false
+    /** Whether anything about this field may be remembered. */
+    private fun isLearningField(): Boolean {
         val info = currentInputEditorInfo ?: return false
         return isProseField(info) && !isPrivateField(info) && info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS == 0
     }
@@ -952,6 +1051,19 @@ class TeclaImeService :
 
         /** How many words are kept to choose from after a swipe. */
         const val GLIDE_CHOICES = 6
+
+        /** How far a line that comes back to delete has to go to be a word, in key widths. */
+        const val LEAST_REACH = 1.5f
+
+        /** How many swiped words can be taken back one by one. */
+        const val GLIDED_KEPT = 30
+
+        /** How long a deleted word is held back, and how much text before it tells that the place is the same. */
+        const val REJECTED_LASTS_MS = 15_000L
+        const val REJECTED_CHARS = 30
+
+        /** How many of the words typed before are looked at to tell the languages. */
+        const val FIRST_WORDS = 200
 
         /** How much text to look at on each side of the cursor. */
         const val ROOM_CHARS = 500

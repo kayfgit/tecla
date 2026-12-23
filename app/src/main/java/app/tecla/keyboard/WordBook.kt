@@ -3,6 +3,7 @@ package app.tecla.keyboard
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Resources
+import app.tecla.keyboard.logic.GlideHabits
 import app.tecla.keyboard.logic.Lexicon
 import app.tecla.keyboard.logic.WordMemory
 import java.io.File
@@ -22,16 +23,25 @@ class WordBook private constructor(private val context: Context) {
         WordMemory().apply { runCatching { if (file.exists()) load(file.readText()) } }
     }
     private val memory: WordMemory get() = loading.get()
+    private val habitsFile = File(context.filesDir, "swiping.txt")
+    private val loadingHabits: Future<GlideHabits> = io.submit<GlideHabits> {
+        GlideHabits().apply { runCatching { if (habitsFile.exists()) load(habitsFile.readText()) } }
+    }
+
+    /** What was learned about how the user swipes; call [habitsChanged] after changing it. */
+    val habits: GlideHabits get() = loadingHabits.get()
+    private var newHabits = false
     private var changed = false
 
     /** The languages being offered, and whether the phone is set to each. */
     private var languages: Map<String, Boolean> = emptyMap()
-    private var starter: Future<List<Lexicon>>? = null
+    private var starter: Future<Map<String, Lexicon>>? = null
 
     val learned: Map<String, Int> get() = memory.known
 
     /** The starter words of each language, waiting for them if they are still being read. */
-    val lexicons: List<Lexicon> get() = starter?.get().orEmpty()
+    val lexicons: List<Lexicon> get() = lexiconsByLanguage.values.toList()
+    val lexiconsByLanguage: Map<String, Lexicon> get() = starter?.get().orEmpty()
 
     /** Loads the starter words of these languages (by code, like "pt"). */
     fun setLanguages(codes: Collection<String>) {
@@ -39,8 +49,8 @@ class WordBook private constructor(private val context: Context) {
         val wanted = codes.associateWith { it in phone }
         if (wanted == languages) return
         languages = wanted
-        starter = io.submit<List<Lexicon>> {
-            wanted.mapNotNull { (code, home) -> runCatching { Lexicon(read(code), home) }.getOrNull() }
+        starter = io.submit<Map<String, Lexicon>> {
+            buildMap { for ((code, home) in wanted) runCatching { put(code, Lexicon(read(code), home)) } }
         }
     }
 
@@ -52,16 +62,24 @@ class WordBook private constructor(private val context: Context) {
     private fun read(code: String): List<String> =
         context.assets.open("words/$code.txt").bufferedReader().useLines { lines -> lines.filter { it.isNotEmpty() }.toList() }
 
-    fun learn(word: String, times: Int = 1) {
-        memory.learn(word, times)
+    fun learn(word: String, times: Int = 1, listed: Boolean = false) {
+        memory.learn(word, times, listed)
         changed = true
     }
 
-    /** Writes the learned words if there are new ones. */
+    fun habitsChanged() {
+        newHabits = true
+    }
+
+    /** Writes what was learned if there is anything new. */
     fun save() {
-        if (!changed) return
+        if (changed) write(file, memory.save())
+        if (newHabits) write(habitsFile, habits.save())
         changed = false
-        val text = memory.save()
+        newHabits = false
+    }
+
+    private fun write(file: File, text: String) {
         io.execute {
             // Write aside and swap, so a crash halfway never loses the words.
             runCatching {
@@ -74,8 +92,13 @@ class WordBook private constructor(private val context: Context) {
 
     fun forgetAll() {
         memory.clear()
+        habits.clear()
         changed = false
-        io.execute { file.delete() }
+        newHabits = false
+        io.execute {
+            file.delete()
+            habitsFile.delete()
+        }
     }
 
     companion object {

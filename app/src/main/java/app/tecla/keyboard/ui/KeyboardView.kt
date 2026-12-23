@@ -26,6 +26,7 @@ import app.tecla.keyboard.logic.DeleteOp
 import app.tecla.keyboard.logic.Glide
 import app.tecla.keyboard.logic.GlideKeys
 import app.tecla.keyboard.logic.GlidePath
+import app.tecla.keyboard.logic.PhraseDecoder
 import app.tecla.keyboard.logic.Pull
 import app.tecla.keyboard.logic.RepeatTiming
 import app.tecla.keyboard.logic.ShiftMode
@@ -69,7 +70,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
         /** Ctrl was let go; [tapped] is false if the touch was a corner swipe or was cancelled. */
         fun onCtrlUp(tapped: Boolean)
-        fun onDelete(op: DeleteOp, count: Int)
+
+        /** [held] is whether this is a repeat of a held delete key. */
+        fun onDelete(op: DeleteOp, count: Int, held: Boolean = false)
         fun onShowKeyboardPicker()
         fun onCursorMove(dx: Int, dy: Int, selecting: Boolean)
 
@@ -88,11 +91,14 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         /** A finger started to slide over the letters. */
         fun onGlideStart()
 
-        /** The word it would be if the finger were lifted now, to show it. */
+        /** The words it would be if the finger were lifted now, to show them. */
         fun onGlideMove(path: GlidePath, keys: GlideKeys): String?
 
-        /** The finger was lifted: write the word. */
-        fun onGlide(path: GlidePath, keys: GlideKeys)
+        /** The finger was lifted, or slid over the space bar to go on with another word: write it. Returns whether there was one. */
+        fun onGlide(path: GlidePath, keys: GlideKeys): Boolean
+
+        /** The finger slid over delete: forget the word it was writing, or take back the last one if it had not begun another. */
+        fun onGlideBack(path: GlidePath, keys: GlideKeys)
     }
 
     private val metrics = resources.displayMetrics
@@ -108,6 +114,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private val keyRadius = dp(5f)
 
     private var settings = KeyboardSettings.DEFAULT
+    private val trail = Trail()
 
     private val landscape get() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     private val rowHeight get() = dp((if (landscape) settings.keyHeightLandscapeDp else settings.keyHeightDp).toFloat())
@@ -227,26 +234,27 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         }
     }
 
-    /** The end of the finger's line, getting thinner, and the word so far above the keys. */
+    /** The end of the finger's line, getting thinner, and the words so far above the keys. */
     private fun drawGlide(canvas: Canvas, p: Pointer) {
-        val line = p.path ?: return
+        val line = p.line ?: return
         if (settings.glideTrail) {
             val oldWidth = strokePaint.strokeWidth
+            val oldCap = strokePaint.strokeCap
             strokePaint.color = theme.accent
-            var left = dp(TRAIL_DP)
-            var i = line.size - 1
-            while (i > 0 && left > 0) {
-                val share = left / dp(TRAIL_DP)
-                strokePaint.strokeWidth = dp(5f * share)
-                canvas.drawLine(line.xs[i], line.ys[i], line.xs[i - 1], line.ys[i - 1], strokePaint)
-                left -= hypot(line.xs[i] - line.xs[i - 1], line.ys[i] - line.ys[i - 1])
-                i--
+            strokePaint.strokeCap = Paint.Cap.ROUND
+            val thick = dp(settings.glideTrailDp.toFloat())
+            trail.trace(line, dp(TRAIL_DP), dp(TRAIL_STEP_DP)) { x0, y0, x1, y1, share ->
+                strokePaint.strokeWidth = thick * share
+                canvas.drawLine(x0, y0, x1, y1, strokePaint)
             }
             strokePaint.strokeWidth = oldWidth
+            strokePaint.strokeCap = oldCap
         }
-        val word = p.glideWord ?: return
+        var word = p.glideWord ?: return
         textPaint.typeface = Typeface.DEFAULT
         textPaint.textSize = sp(20f) * settings.labelScale
+        // With many words, the last ones matter.
+        while (' ' in word && textPaint.measureText(word) > width - dp(60f)) word = word.substringAfter(' ')
         val half = min(width / 2f - dp(8f), textPaint.measureText(word) / 2 + dp(18f))
         rect.set(width / 2f - half, previewSpace - dp(46f), width / 2f + half, previewSpace - dp(6f))
         fillPaint.color = theme.accent
@@ -718,13 +726,25 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         var pullIndex = 0
         var pullX = 0f
 
-        /** The line of a finger that started on a letter, which may become a word. */
-        var path: GlidePath? = null
+        /** The whole line of a finger that started on a letter, which may become a word. */
+        var line: GlidePath? = null
+
+        /** The part of [line] since the space bar or delete key it last slid over: one word or a few. */
+        var path = GlidePath()
+
+        /** The space bar or delete key the finger is sliding over. */
+        var over: KeyAction? = null
+
+        /** Whether it slid over one of those before. */
+        val inPhrase get() = path.openStart
         var glideWord: String? = null
+
+        /** Where the finger may be resting. */
+        var restX = startX
+        var restY = startY
 
         /** When to look for the word again. */
         var glideWordAt = 0L
-        val downAt = SystemClock.uptimeMillis()
 
         /** When the pending step was due, in [SystemClock.uptimeMillis] time. */
         var dueAt = 0L
@@ -772,21 +792,28 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = event.actionIndex
-                pointerDown(event.getPointerId(i), event.getX(i), event.getY(i))
+                pointerDown(event.getPointerId(i), event.getX(i), event.getY(i), event.eventTime)
             }
             MotionEvent.ACTION_MOVE -> for (i in 0 until event.pointerCount) {
                 val id = event.getPointerId(i)
-                pointers[id]?.path?.let { path ->
+                pointers[id]?.let { p ->
                     // Android sends several points at once; a fast line needs them all.
-                    for (h in 0 until event.historySize) path.add(event.getHistoricalX(i, h), event.getHistoricalY(i, h))
-                    path.add(event.getX(i), event.getY(i))
+                    for (h in 0 until event.historySize) {
+                        track(
+                            p,
+                            event.getHistoricalX(i, h),
+                            event.getHistoricalY(i, h),
+                            event.getHistoricalEventTime(h)
+                        )
+                    }
+                    track(p, event.getX(i), event.getY(i), event.eventTime)
                 }
-                pointerMove(id, event.getX(i), event.getY(i))
+                pointerMove(id, event.getX(i), event.getY(i), event.eventTime)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val i = event.actionIndex
-                pointers[event.getPointerId(i)]?.path?.add(event.getX(i), event.getY(i))
-                pointerUp(event.getPointerId(i))
+                pointers[event.getPointerId(i)]?.let { track(it, event.getX(i), event.getY(i), event.eventTime) }
+                pointerUp(event.getPointerId(i), event.eventTime)
             }
             MotionEvent.ACTION_CANCEL -> cancelAll()
         }
@@ -794,7 +821,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         return true
     }
 
-    private fun pointerDown(id: Int, x: Float, y: Float) {
+    private fun pointerDown(id: Int, x: Float, y: Float, time: Long) {
         val cursor = pointers.values.firstOrNull { it.mode == Mode.CURSOR }
         if (cursor != null) {
             secondFingerDown(id, x, y, cursor)
@@ -820,14 +847,17 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             if (!repeating && !waiting) continue
             cancelPending(p)
             p.mode = Mode.DONE
-            if (waiting) fire(p)
+            if (waiting) release(p, time)
         }
         pointers.values.firstOrNull { it.mode == Mode.PULL }?.let { finishPull(it) }
-        pointers.values.firstOrNull { it.mode == Mode.GLIDE }?.let { finishGlide(it) }
+        pointers.values.firstOrNull { it.mode == Mode.GLIDE }?.let { finishGlide(it, time) }
         val pk = geometry().keyAt(x, y) ?: return
         val p = Pointer(id, pk, x, y)
         pointers[id] = p
-        if (settings.glide && state.glide && isLetter(pk.key)) p.path = GlidePath().apply { add(x, y) }
+        if (settings.glide && state.glide && isLetter(pk.key)) {
+            p.line = GlidePath().apply { add(x, y, time) }
+            p.path.add(x, y, time)
+        }
         haptic(HapticFeedbackConstants.KEYBOARD_TAP)
         when (val action = pk.key.action) {
             KeyAction.Shift -> listener.onShiftDown()
@@ -918,7 +948,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         else -> key.style == KeyStyle.CHARACTER
     }
 
-    private fun pointerMove(id: Int, x: Float, y: Float) {
+    private fun pointerMove(id: Int, x: Float, y: Float, time: Long) {
         val p = pointers[id] ?: return
         when (p.mode) {
             Mode.PRESS -> when (p.key.key.action) {
@@ -941,11 +971,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                     p.deleteTracker.op?.let { performDelete(it, 1) }
                     if (settings.deleteSwipeRepeat && p.deleteTracker.repeats) schedule(p, timing.deleteDelayMs) { swipeRepeat(p) }
                 }
-                else -> if (startsGlide(p, x, y)) {
-                    cancelPending(p)
-                    p.mode = Mode.GLIDE
-                    p.corner = null
-                    listener.onGlideStart()
+                else -> if (startsGlide(p) && !mayBeCorner(p, time)) {
+                    startGlide(p)
                 } else if (p.key.key.corners.isNotEmpty() && cornerSwipesOn(p.key.key)) {
                     val threshold = dp(settings.cornerSwipeDp.toFloat())
                     val corner = cornerOf(x - p.startX, y - p.startY, threshold)?.takeIf { it in p.key.key.corners }
@@ -976,7 +1003,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         p.lastY = y
     }
 
-    private fun pointerUp(id: Int) {
+    private fun pointerUp(id: Int, time: Long) {
         if (ignoredPointers.remove(id)) return
         val p = pointers.remove(id) ?: return
         cancelPending(p)
@@ -984,9 +1011,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             listener.onCtrlUp(tapped = p.mode == Mode.HELD_MODIFIER || p.corner == null)
         }
         when (p.mode) {
-            Mode.PRESS -> fire(p)
+            Mode.PRESS -> release(p, time)
             Mode.PULL -> finishPull(p)
-            Mode.GLIDE -> finishGlide(p)
+            Mode.GLIDE -> finishGlide(p, time)
             Mode.CURSOR -> if (pointers.values.none { it.mode == Mode.CURSOR }) selecting = false
             else -> Unit
         }
@@ -1042,40 +1069,147 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         GlideKeys(centers, unit)
     }.also { glideKeys = it }
 
+    /** Adds a point to the line of [p], and follows it over the space bar and delete. */
+    private fun track(p: Pointer, x: Float, y: Float, time: Long) {
+        val line = p.line ?: return
+        line.add(x, y, time)
+        if (p.mode == Mode.GLIDE) {
+            follow(p, x, y, time)
+        } else if (p.mode == Mode.PRESS) {
+            p.path.add(x, y, time)
+        }
+    }
+
+    private fun follow(p: Pointer, x: Float, y: Float, time: Long) {
+        val over = if (settings.glidePhrases) turnOf(x, y) else null
+        if (over == null) p.path.add(x, y, time)
+        if (over != p.over) {
+            p.over = over
+            cancelPending(p)
+            if (over != null) endWord(p, over)
+            if (over == KeyAction.Delete && settings.deleteRepeat) schedule(p, timing.deleteDelayMs) { takeBackMore(p) }
+        }
+        watchRest(p, x, y)
+    }
+
+    /** The space bar or the delete key, if the finger is on it. */
+    private fun turnOf(x: Float, y: Float): KeyAction? {
+        val key = geometry().keyAt(x, y) ?: return null
+        val action = key.key.action.takeIf { it == KeyAction.Space || it == KeyAction.Delete } ?: return null
+        return action.takeIf { Glide.isWellInside(key.cell, x, y) }
+    }
+
+    /** The finger slid onto the space bar, so another word follows, or onto delete, to take one back. */
+    private fun endWord(p: Pointer, over: KeyAction) {
+        val path = p.path
+        path.openEnd = true
+        if (over == KeyAction.Delete) {
+            listener.onGlideBack(path, glideKeys())
+        } else if (isWord(path)) {
+            listener.onGlide(path, glideKeys())
+        }
+        p.path = GlidePath(openStart = true)
+        p.glideWord = null
+        p.glideWordAt = 0
+        haptic(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    /** Staying on delete takes back one word after another. */
+    private fun takeBackMore(p: Pointer) {
+        listener.onGlideBack(GlidePath(openStart = true), glideKeys())
+        haptic(HapticFeedbackConstants.CLOCK_TICK)
+        scheduleNext(p, settings.wordRepeatMs) { takeBackMore(p) }
+    }
+
+    /** Whether a line is long enough to mean something. */
+    private fun isWord(path: GlidePath) = path.size > 1 && path.length > glideKeys().unit * LEAST_WORD
+
+    /** Lets the user feel when the finger rested long enough to go on with another word. */
+    private fun watchRest(p: Pointer, x: Float, y: Float) {
+        if (p.over != null ||
+            settings.glideRestMs == 0L ||
+            hypot(x - p.restX, y - p.restY) < glideKeys().unit * PhraseDecoder.REST_RADIUS
+        ) {
+            return
+        }
+        p.restX = x
+        p.restY = y
+        cancelPending(p)
+        schedule(p, settings.glideRestMs) { haptic(HapticFeedbackConstants.CLOCK_TICK) }
+    }
+
     /** The corner a line from the key of [p] points at, if there is something in it. */
-    private fun cornerTowards(p: Pointer, x: Float, y: Float): Corner? {
-        val (dx, dy) = x - p.startX to y - p.startY
+    private fun cornerTowards(p: Pointer, line: GlidePath): Corner? {
+        val (dx, dy) = line.xs[line.size - 1] - p.startX to line.ys[line.size - 1] - p.startY
         if (!cornerSwipesOn(p.key.key) || !Glide.aimsAtCorner(dx, dy)) return null
         return cornerOf(dx, dy, 0f)?.takeIf { it in p.key.key.corners }
     }
 
-    private fun startsGlide(p: Pointer, x: Float, y: Float): Boolean {
-        val line = p.path ?: return false
-        val corner = cornerTowards(p, x, y) != null
-        return Glide.starts(line, p.key.cell.contains(x, y), corner, dp(settings.glideDp.toFloat()), glideKeys().unit)
+    private fun startsGlide(p: Pointer): Boolean {
+        val line = p.line ?: return false
+        val onKey = p.key.cell.contains(line.xs[line.size - 1], line.ys[line.size - 1])
+        return Glide.starts(line, onKey, cornerTowards(p, line) != null, dp(settings.glideDp.toFloat()), glideKeys().unit)
+    }
+
+    /** Whether the finger may still be on a big quick swipe to a corner. */
+    private fun mayBeCorner(p: Pointer, time: Long): Boolean {
+        val line = p.line ?: return false
+        return cornerTowards(p, line) != null && Glide.mayBeFlick(line, time, settings.glideFlickMs)
+    }
+
+    private fun startGlide(p: Pointer) {
+        cancelPending(p)
+        p.mode = Mode.GLIDE
+        p.corner = null
+        listener.onGlideStart()
+        val line = p.line ?: return
+        // It may have reached the space bar already.
+        follow(p, line.xs[line.size - 1], line.ys[line.size - 1], line.times[line.size - 1])
     }
 
     private fun previewGlide(p: Pointer) {
         val now = SystemClock.uptimeMillis()
         if (!settings.glidePreview || now < p.glideWordAt) return
-        p.glideWord = p.path?.let { listener.onGlideMove(it, glideKeys()) }
+        p.glideWord = if (p.over == null && isWord(p.path)) listener.onGlideMove(p.path, glideKeys()) else null
         // Slow phones get fewer updates, so the line stays smooth.
         val took = SystemClock.uptimeMillis() - now
         p.glideWordAt = now + max(GLIDE_PREVIEW_MS, took * 8)
     }
 
-    private fun finishGlide(p: Pointer) {
-        p.mode = Mode.DONE
-        val line = p.path ?: return
-        // Letting go well above the keys cancels.
-        if (p.lastY < previewSpace - dp(GLIDE_CANCEL_DP)) return
-        val corner = cornerTowards(p, line.xs[line.size - 1], line.ys[line.size - 1])
-        if (corner != null && Glide.isFlick(line, SystemClock.uptimeMillis() - p.downAt, glideKeys().unit)) {
-            p.corner = corner
+    /** A finger that may have been on its key, on a corner of it, or on a quick swipe over the letters was lifted. */
+    private fun release(p: Pointer, time: Long) {
+        val line = p.line
+        val corner = line?.let { cornerTowards(p, it) }
+        if (line == null || !startsGlide(p) || (corner != null && Glide.isFlick(line, time, settings.glideFlickMs))) {
+            if (corner != null && startsGlide(p)) p.corner = corner
             fire(p)
         } else {
-            listener.onGlide(line, glideKeys())
+            startGlide(p)
+            finishGlide(p, time)
         }
+    }
+
+    private fun finishGlide(p: Pointer, time: Long) {
+        cancelPending(p)
+        p.mode = Mode.DONE
+        val line = p.line ?: return
+        val x = line.xs[line.size - 1]
+        val y = line.ys[line.size - 1]
+        // A straight line can still be for a corner, if it leads away from the letters or makes no word.
+        val corner = cornerTowards(p, line)?.takeIf { !p.inPhrase && Glide.isStraight(line) }
+        val offLetters = y < previewSpace || geometry().keyAt(x, y)?.key?.let { isLetter(it) } != true
+        when {
+            corner != null && (offLetters || Glide.isFlick(line, time, settings.glideFlickMs)) -> fireCorner(p, corner)
+            // Letting go well above the keys cancels.
+            y < previewSpace - dp(GLIDE_CANCEL_DP) -> Unit
+            p.over != null || (p.inPhrase && !isWord(p.path)) -> Unit
+            !listener.onGlide(p.path, glideKeys()) && corner != null -> fireCorner(p, corner)
+        }
+    }
+
+    private fun fireCorner(p: Pointer, corner: Corner) {
+        p.corner = corner
+        fire(p)
     }
 
     private fun performDelete(op: DeleteOp, count: Int) {
@@ -1095,7 +1229,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         if (p.mode != Mode.PRESS && p.mode != Mode.DELETE_REPEAT) return
         p.mode = Mode.DELETE_REPEAT
         p.repeatCount++
-        listener.onDelete(DeleteOp.CHAR_BACK, 1)
+        listener.onDelete(DeleteOp.CHAR_BACK, 1, held = p.repeatCount > 1)
         scheduleNext(p, timing.deleteInterval(p.repeatCount)) { deleteRepeat(p) }
     }
 
@@ -1123,6 +1257,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     /** Letters, symbols, accent marks, arrows and forward delete repeat while held. */
     private fun keyRepeat(p: Pointer, action: KeyAction) {
         if (p.mode != Mode.PRESS && p.mode != Mode.KEY_REPEAT) return
+        if (p.mode == Mode.PRESS && startsGlide(p)) {
+            // Resting on the second letter of a word, not on a corner.
+            startGlide(p)
+            return
+        }
         p.mode = Mode.KEY_REPEAT
         listener.onAction(action)
         scheduleNext(p, timing.keyIntervalMs) { keyRepeat(p, action) }
@@ -1167,8 +1306,12 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         const val PULL_TRAVEL = 0.6f
 
         /** How much of the line is drawn while swiping a word, and how often the word above the keys is updated. */
-        const val TRAIL_DP = 220f
+        const val TRAIL_DP = 240f
+        const val TRAIL_STEP_DP = 2.5f
         const val GLIDE_PREVIEW_MS = 70L
+
+        /** The shortest line that is a word after a space, in key widths. */
+        const val LEAST_WORD = 0.7f
 
         /** How far above the keys the finger has to be lifted to write nothing. */
         const val GLIDE_CANCEL_DP = 24f

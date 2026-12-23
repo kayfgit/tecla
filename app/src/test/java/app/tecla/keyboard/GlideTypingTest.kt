@@ -2,6 +2,7 @@ package app.tecla.keyboard
 
 import android.app.Activity
 import android.inputmethodservice.InputMethodService
+import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
 import android.view.MotionEvent
@@ -23,6 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.util.ReflectionHelpers
 
@@ -55,7 +57,11 @@ class GlideTypingTest {
         PreferenceManager.getDefaultSharedPreferences(service).edit().putBoolean(key, on).commit()
     }
 
-    private fun open(text: String = "", type: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) {
+    private fun open(
+        text: String = "",
+        type: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
+        private: Boolean = false
+    ) {
         field = EditText(activity)
         field.inputType = type
         field.setText(text)
@@ -64,6 +70,7 @@ class GlideTypingTest {
         val connection = field.onCreateInputConnection(info)
         ReflectionHelpers.setField(InputMethodService::class.java, service, "mStartedInputConnection", connection)
         ReflectionHelpers.setField(InputMethodService::class.java, service, "mInputEditorInfo", info)
+        if (private) info.imeOptions = info.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         info.initialSelStart = text.length
         info.initialSelEnd = text.length
         service.onStartInputView(info, false)
@@ -79,10 +86,10 @@ class GlideTypingTest {
         event.recycle()
     }
 
-    private fun draw(path: GlidePath, stepMs: Long = 12) {
+    private fun draw(path: GlidePath, stepMs: Long = 0) {
         touch(MotionEvent.ACTION_DOWN, path.xs[0], path.ys[0])
         for (i in 1 until path.size) {
-            ShadowSystemClock.advanceBy(Duration.ofMillis(stepMs))
+            ShadowSystemClock.advanceBy(Duration.ofMillis(if (stepMs > 0) stepMs else path.times[i] - path.times[i - 1]))
             touch(MotionEvent.ACTION_MOVE, path.xs[i], path.ys[i])
         }
         touch(MotionEvent.ACTION_UP, path.xs[path.size - 1], path.ys[path.size - 1])
@@ -174,12 +181,155 @@ class GlideTypingTest {
         open("x")
         val q = fingers.draw("qa").let { it.xs[0] to it.ys[0] }
         val flick = GlidePath().apply { for (i in 0..4) add(q.first + i * 9 * density, q.second - i * 10 * density) }
-        draw(flick)
+        draw(flick, 12)
         assertEquals("x1", text)
         // Too far, but quick and straight.
         val g = fingers.draw("ga").let { it.xs[0] to it.ys[0] }
-        draw(GlidePath().apply { for (i in 0..4) add(g.first + i * 14 * density, g.second - i * 15 * density) })
+        draw(GlidePath().apply { for (i in 0..4) add(g.first + i * 14 * density, g.second - i * 15 * density) }, 12)
         assertEquals("x1-", text)
+        for (ms in listOf(8L, 20L)) {
+            draw(GlidePath().apply { for (i in 0..8) add(g.first + i * 14 * density, g.second - i * 14 * density) }, ms)
+        }
+        assertEquals("far above the row of q", "x1---", text)
+    }
+
+    @Test
+    fun `a big corner swipe down over the space bar is still a corner`() {
+        open("x")
+        val (x, y) = fingers.draw("va").let { it.xs[0] to it.ys[0] }
+        draw(GlidePath().apply { for (i in 0..6) add(x - i * 9 * density, y + i * 11 * density) }, 14)
+        assertEquals("x,", text)
+    }
+
+    @Test
+    fun `quick swipes that stop on a letter are words`() {
+        open("so ")
+        swipe("hi")
+        swipe("to")
+        assertEquals("so hi to ", text)
+    }
+
+    @Test
+    fun `sliding over space writes a phrase without lifting the finger`() {
+        open()
+        swipe("hello people this is great")
+        assertEquals("Hello people this is great ", text)
+        type(".")
+        swipe("thanks again")
+        assertEquals("Hello people this is great. Thanks again ", text)
+        set("glide_phrases", false)
+        swipe("one more")
+        assertTrue(text, text.count { it == ' ' } == 8)
+    }
+
+    @Test
+    fun `resting on a letter goes on with the next word`() {
+        open()
+        draw(fingers.draw("hello people", restMs = 400))
+        draw(fingers.draw("what time is", restMs = 400))
+        assertEquals("Hello people what time is ", text)
+    }
+
+    /** The line of [parts], sliding over delete between them. */
+    private fun overDelete(vararg parts: String): GlidePath {
+        val path = GlidePath()
+        var time = 0L
+        fun go(x: Float, y: Float) {
+            val (fromX, fromY) = path.xs[path.size - 1] to path.ys[path.size - 1]
+            for (k in 1..8) path.add(fromX + (x - fromX) * k / 8, fromY + (y - fromY) * k / 8, time + k * 12)
+            time += 96
+        }
+        val delete = (fingers.width - 25 * density) to fingers.draw("ma").ys[0]
+        parts.forEachIndexed { n, part ->
+            if (n > 0) go(delete.first, delete.second)
+            if (part.isEmpty()) {
+                // Off the key and back on it.
+                go(delete.first - 40 * density, delete.second - 20 * density)
+                return@forEachIndexed
+            }
+            val line = fingers.draw(part)
+            if (n > 0) go(line.xs[0], line.ys[0])
+            val start = time
+            for (i in 0 until line.size) path.add(line.xs[i], line.ys[i], start + line.times[i])
+            time = start + line.times[line.size - 1]
+        }
+        return path
+    }
+
+    @Test
+    fun `sliding over delete takes back a word in the middle of a phrase`() {
+        open("so ")
+        // The word being written.
+        draw(overDelete("this is great", "people"))
+        assertEquals("so this is people ", text)
+        // One word and then the one before it.
+        draw(overDelete("this is great", "", "people"))
+        assertEquals("so this is people this people ", text)
+    }
+
+    @Test
+    fun `staying on delete takes back more words`() {
+        open("so ")
+        val path = overDelete("this is great", "")
+        val back = (1 until path.size).first { path.xs[it] > fingers.width - 30 * density && path.ys[it] > path.ys[0] }
+        touch(MotionEvent.ACTION_DOWN, path.xs[0], path.ys[0])
+        for (i in 1..back) {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(path.times[i] - path.times[i - 1]))
+            touch(MotionEvent.ACTION_MOVE, path.xs[i], path.ys[i])
+        }
+        assertEquals("so this is ", text)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        assertEquals("so ", text)
+        touch(MotionEvent.ACTION_UP, path.xs[back], path.ys[back])
+        assertEquals("so ", text)
+    }
+
+    @Test
+    fun `delete takes back one swiped word after another`() {
+        open("so ")
+        swipe("this is great")
+        for (left in listOf("so this is ", "so this ", "so ")) {
+            service.onDelete(DeleteOp.CHAR_BACK, 1)
+            update()
+            assertEquals(left, text)
+        }
+        swipe("people know")
+        service.onDelete(DeleteOp.CHAR_BACK, 1, held = true)
+        assertTrue("holding it goes letter by letter", text.startsWith("so people know"))
+    }
+
+    @Test
+    fun `after deleting a word the same swipe gives another one, and it is remembered`() {
+        open("so ")
+        val sloppy = fingers.draw("hi", offset = 0.45f to 0f)
+        draw(sloppy)
+        val first = text.removePrefix("so ").trim()
+        service.onDelete(DeleteOp.CHAR_BACK, 1)
+        update()
+        draw(sloppy)
+        val second = text.removePrefix("so ").trim()
+        assertTrue("$first, $second", first != second)
+        assertTrue("the first can still be chosen", first in service.onPull())
+        type("\n")
+        assertEquals(1, book.habits.corrections()[first]?.get(second))
+        open("so ")
+        draw(sloppy)
+        assertEquals(second, text.removePrefix("so ").trim())
+        book.forgetAll()
+        assertTrue(book.habits.corrections().isEmpty())
+    }
+
+    @Test
+    fun `how one swipes is only learned while that is on`() {
+        open("so ")
+        set("glide_learn", false)
+        swipe("great people")
+        type("\n")
+        assertEquals("", book.habits.save())
+        set("glide_learn", true)
+        swipe("great people")
+        type("\n")
+        assertTrue(book.habits.save().contains("aim "))
     }
 
     @Test
@@ -207,5 +357,17 @@ class GlideTypingTest {
         path.add(200 * density, 5 * density)
         draw(path)
         assertEquals("x", text)
+    }
+
+    @Test
+    fun `nothing is learned in private fields`() {
+        open("so ", private = true)
+        swipe("great people")
+        service.onDelete(DeleteOp.CHAR_BACK, 1)
+        update()
+        swipe("people")
+        type("\n")
+        assertEquals("", book.habits.save())
+        assertTrue(book.learned.isEmpty())
     }
 }

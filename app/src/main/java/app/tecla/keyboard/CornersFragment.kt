@@ -199,7 +199,7 @@ class CornersFragment : Fragment(R.layout.fragment_corners) {
         override fun onShiftUp() = Unit
         override fun onCtrlDown() = Unit
         override fun onCtrlUp(tapped: Boolean) = Unit
-        override fun onDelete(op: DeleteOp, count: Int) = Unit
+        override fun onDelete(op: DeleteOp, count: Int, held: Boolean) = Unit
         override fun onShowKeyboardPicker() = Unit
         override fun onCursorMove(dx: Int, dy: Int, selecting: Boolean) = Unit
         override fun onEditCommand(command: EditCommand, selecting: Boolean) = Unit
@@ -208,7 +208,8 @@ class CornersFragment : Fragment(R.layout.fragment_corners) {
         override fun onPullPicked(word: String) = Unit
         override fun onGlideStart() = Unit
         override fun onGlideMove(path: GlidePath, keys: GlideKeys): String? = null
-        override fun onGlide(path: GlidePath, keys: GlideKeys) = Unit
+        override fun onGlide(path: GlidePath, keys: GlideKeys) = false
+        override fun onGlideBack(path: GlidePath, keys: GlideKeys) = Unit
     }
 
     private companion object {
