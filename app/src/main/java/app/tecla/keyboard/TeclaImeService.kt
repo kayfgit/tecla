@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.SharedPreferences
-import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.SystemClock
@@ -42,7 +41,6 @@ import app.tecla.keyboard.model.Layouts
 import app.tecla.keyboard.model.SpecialKey
 import app.tecla.keyboard.settings.KeyboardSettings
 import app.tecla.keyboard.settings.MapSource
-import app.tecla.keyboard.settings.ThemeChoice
 import app.tecla.keyboard.ui.EmojiPane
 import app.tecla.keyboard.ui.KeyboardState
 import app.tecla.keyboard.ui.KeyboardTheme
@@ -236,19 +234,12 @@ class TeclaImeService :
     // ---------------------------------------------------------------- state
 
     private fun applyTheme() {
-        val theme = when (settings.theme) {
-            ThemeChoice.BLACKOUT -> KeyboardTheme.BLACKOUT
-            ThemeChoice.DARK -> KeyboardTheme.DARK
-            ThemeChoice.LIGHT -> KeyboardTheme.LIGHT
-            ThemeChoice.SYSTEM -> if (isNightMode()) KeyboardTheme.BLACKOUT else KeyboardTheme.LIGHT
-        }
+        val theme = KeyboardTheme.of(settings.theme, this)
         keyboardView?.setTheme(theme)
         emojiPane?.setTheme(theme)
         navFiller?.setBackgroundColor(theme.background)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) setLegacyNavigationBarColor(theme.background)
     }
-
-    private fun isNightMode() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
     /** Before Android 15 the system draws the navigation bar under the keyboard; color it to match. */
     @Suppress("DEPRECATION")
@@ -262,7 +253,7 @@ class TeclaImeService :
         val label = word?.takeIf { settings.enterLabels }
         view.setState(
             KeyboardState(
-                layout = Layouts.forPage(page, settings.letterLayout),
+                layout = Layouts.forPage(page, settings.letterLayout, settings.corners),
                 shiftMode = shift.mode,
                 upperCase = shift.isUpperCase,
                 enterLabel = label,
@@ -394,6 +385,7 @@ class TeclaImeService :
                 action.accent
             }
             is KeyAction.Special -> pressSpecial(action.key)
+            is KeyAction.Edit -> onEditCommand(action.command, selecting = false)
             KeyAction.Space -> typeSpace()
             KeyAction.Enter -> enter()
             KeyAction.Alt -> alt = !alt
@@ -433,7 +425,15 @@ class TeclaImeService :
     private fun typeText(text: String) {
         val ic = currentInputConnection ?: return
         // Per character, so a shifted ß stays ß instead of becoming "SS".
-        var out = if (shift.isUpperCase && page == KeyboardPage.LETTERS) text.map { it.uppercaseChar() }.joinToString("") else text
+        // Phrases from a corner are typed as they were written.
+        var out = if (text.length == 1 &&
+            shift.isUpperCase &&
+            page == KeyboardPage.LETTERS
+        ) {
+            text.map { it.uppercaseChar() }.joinToString("")
+        } else {
+            text
+        }
         val meta = consumeModifiers()
         val key = if (meta != 0) physicalKeyFor(text) else null
         if (key != null) {

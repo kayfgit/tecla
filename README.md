@@ -18,6 +18,7 @@ Keyboard and Unexpected Keyboard.
 - Corner swipes (Unexpected Keyboard style): numbers, symbols and accent dead keys
   in the letters' corners, and an Fn key with Alt, keyboard switching, emoji and
   settings. A Ctrl key for shortcuts: tap it or hold it, with shift if needed.
+- Every corner can be changed to any symbol, emoji, phrase, key or edit command.
 - Hold any letter, number or symbol to repeat it.
 - Fn page with F1-F12, Esc, Tab, Home/End, Page Up/Down and arrows.
 - Emoji picker with recents.

@@ -18,4 +18,20 @@
         <item name="colorControlActivated">@color/accent</item>
         <item name="android:textColorHighlight">@color/selection</item>
     </style>
+
+    <!-- One of the four corners in the corner symbols editor. -->
+    <style name="CornerCell">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">128dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_margin">4dp</item>
+        <item name="android:padding">14dp</item>
+        <item name="android:background">@drawable/corner_cell</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textSize">20sp</item>
+        <item name="android:maxLines">2</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
 </resources>

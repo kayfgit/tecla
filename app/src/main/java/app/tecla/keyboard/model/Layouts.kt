@@ -1,5 +1,7 @@
 package app.tecla.keyboard.model
 
+import java.text.BreakIterator
+
 /** Accent dead keys: pick one, then type a letter to get the accented letter (e.g. ´ then e = é). */
 enum class Accent(val combining: Char, val spacing: String) {
     GRAVE('̀', "`"),
@@ -17,14 +19,14 @@ enum class Accent(val combining: Char, val spacing: String) {
  * [hint] is the shorter text shown when the key sits in a corner.
  */
 enum class SpecialKey(val label: String, val repeats: Boolean = false, val hint: String = label) {
-    ESCAPE("esc"),
-    TAB("tab"),
-    HOME("home", hint = "|←"),
-    END("end", hint = "→|"),
-    PAGE_UP("pg up"),
-    PAGE_DOWN("pg dn"),
-    INSERT("ins"),
-    FORWARD_DELETE("del", repeats = true),
+    ESCAPE("Esc"),
+    TAB("Tab"),
+    HOME("Home", hint = "|←"),
+    END("End", hint = "→|"),
+    PAGE_UP("Pg up"),
+    PAGE_DOWN("Pg dn"),
+    INSERT("Ins"),
+    FORWARD_DELETE("Del", repeats = true),
     LEFT("←", repeats = true),
     RIGHT("→", repeats = true),
     UP("↑", repeats = true),
@@ -50,6 +52,9 @@ sealed interface KeyAction {
     data class Dead(val accent: Accent) : KeyAction
 
     data class Special(val key: SpecialKey) : KeyAction
+
+    /** A command from the edit panel, such as copy or undo. */
+    data class Edit(val command: EditCommand) : KeyAction
 
     data object Shift : KeyAction
 
@@ -80,27 +85,55 @@ sealed interface KeyAction {
 
 /**
  * Whether holding a key with this action keeps typing it: letters, numbers and symbols, plus the
- * Fn page's arrows and forward delete. (Delete has its own repeat, which speeds up the longer it is held.)
+ * Fn page's arrows and forward delete, but not whole phrases. (Delete has its own repeat, which speeds up the longer it is held.)
  */
 val KeyAction.repeatsWhenHeld: Boolean
-    get() = this is KeyAction.Text || (this is KeyAction.Special && key.repeats)
+    get() = (this is KeyAction.Text && text.codePointCount(0, text.length) == 1) || (this is KeyAction.Special && key.repeats)
 
 /** The small label for this action in a key's corner, also shown in the balloon while swiping to it. */
 val KeyAction.cornerLabel: String
     get() = when (this) {
-        is KeyAction.Text -> text
+        is KeyAction.Text -> shortened(text)
         is KeyAction.Dead -> accent.spacing
         is KeyAction.Special -> key.hint
-        KeyAction.Ctrl -> "ctrl"
-        KeyAction.Alt -> "alt"
+        is KeyAction.Edit -> command.label
+        KeyAction.Ctrl -> "Ctrl"
+        KeyAction.Alt -> "Alt"
         KeyAction.SwitchKeyboard -> "⌨︎"
         KeyAction.Emoji -> "☺︎"
         KeyAction.Settings -> "⚙︎"
         else -> ""
     }
 
+/** The start of a phrase, short enough for a corner. Counts what is seen, so an emoji is never cut in half. */
+private fun shortened(text: String): String {
+    val ends = BreakIterator.getCharacterInstance().apply { setText(text) }
+    val fourth = ends.next(4)
+    return if (fourth == BreakIterator.DONE || fourth == text.length) text else text.substring(0, ends.preceding(fourth)) + "…"
+}
+
 /** Where an extra action sits on a key; swipe toward that corner to use it. */
-enum class Corner { TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT }
+enum class Corner(val title: String) {
+    TOP_LEFT("Top left"),
+    TOP_RIGHT("Top right"),
+    BOTTOM_LEFT("Bottom left"),
+    BOTTOM_RIGHT("Bottom right")
+}
+
+val Corner.isLeft get() = this == Corner.TOP_LEFT || this == Corner.BOTTOM_LEFT
+val Corner.isTop get() = this == Corner.TOP_LEFT || this == Corner.TOP_RIGHT
+
+/** The other corner on the same edge of the key. */
+val Corner.beside
+    get() = when (this) {
+        Corner.TOP_LEFT -> Corner.TOP_RIGHT
+        Corner.TOP_RIGHT -> Corner.TOP_LEFT
+        Corner.BOTTOM_LEFT -> Corner.BOTTOM_RIGHT
+        Corner.BOTTOM_RIGHT -> Corner.BOTTOM_LEFT
+    }
+
+/** What is in the corners of each spot (see [Key.spot]). */
+typealias Corners = Map<String, Map<Corner, KeyAction>>
 
 enum class KeyboardPage { LETTERS, NUMBERS, FN }
 
@@ -113,8 +146,8 @@ data class Key(
     val width: Float = 1f,
     val style: KeyStyle = KeyStyle.CHARACTER,
     val corners: Map<Corner, KeyAction> = emptyMap(),
-    /** The letter QWERTY has in this spot, for things that belong to the spot (corners). */
-    val spot: Char? = null
+    /** Where the key is, for its corners: the letter QWERTY has there, or the name of a bottom-row key. */
+    val spot: String? = null
 )
 
 /**
@@ -170,32 +203,38 @@ object Layouts {
      * the top row's top-right corners, accent dead keys under a s d f g h l (and above u), and the
      * symbols from the old 123 pages around them.
      */
-    private val letterCorners: Map<Char, Map<Corner, KeyAction>> = mapOf(
-        'q' to mapOf(TR to t("1"), BR to KeyAction.Special(SpecialKey.ESCAPE)),
-        'w' to mapOf(TL to t("~"), TR to t("2"), BL to t("@")),
-        'e' to mapOf(TL to t("!"), TR to t("3"), BL to t("#"), BR to t("€")),
-        'r' to mapOf(TR to t("4"), BL to t("$")),
-        't' to mapOf(TR to t("5"), BL to t("%")),
-        'y' to mapOf(TR to t("6"), BL to t("^")),
-        'u' to mapOf(TL to dead(Accent.DIAERESIS), TR to t("7"), BL to t("&")),
-        'i' to mapOf(TR to t("8"), BL to t("*")),
-        'o' to mapOf(TR to t("9"), BL to t("("), BR to t(")")),
-        'p' to mapOf(TR to t("0")),
-        'a' to mapOf(TL to KeyAction.Special(SpecialKey.TAB), TR to t("`"), BR to dead(Accent.GRAVE)),
-        's' to mapOf(BL to t("ß"), BR to dead(Accent.ACUTE)),
-        'd' to mapOf(BR to dead(Accent.CIRCUMFLEX)),
-        'f' to mapOf(BR to dead(Accent.TILDE)),
-        'g' to mapOf(TR to t("-"), BL to t("_"), BR to dead(Accent.CEDILLA)),
-        'h' to mapOf(TR to t("="), BL to t("+"), BR to dead(Accent.CARON)),
-        'j' to mapOf(BL to t("{"), BR to t("}")),
-        'k' to mapOf(BL to t("["), BR to t("]")),
-        'l' to mapOf(TR to t("|"), BL to t("\\"), BR to dead(Accent.MACRON)),
-        'c' to mapOf(TR to t("<"), BL to t(".")),
-        'v' to mapOf(TR to t(">"), BL to t(",")),
-        'b' to mapOf(TR to t("?"), BL to t("/")),
-        'n' to mapOf(TR to t(":"), BL to t(";")),
-        'm' to mapOf(TR to t("\""), BL to t("'"))
+    private val letterCorners: Corners = mapOf(
+        "q" to mapOf(TR to t("1"), BR to KeyAction.Special(SpecialKey.ESCAPE)),
+        "w" to mapOf(TL to t("~"), TR to t("2"), BL to t("@")),
+        "e" to mapOf(TL to t("!"), TR to t("3"), BL to t("#"), BR to t("€")),
+        "r" to mapOf(TR to t("4"), BL to t("$")),
+        "t" to mapOf(TR to t("5"), BL to t("%")),
+        "y" to mapOf(TR to t("6"), BL to t("^")),
+        "u" to mapOf(TL to dead(Accent.DIAERESIS), TR to t("7"), BL to t("&")),
+        "i" to mapOf(TR to t("8"), BL to t("*")),
+        "o" to mapOf(TR to t("9"), BL to t("("), BR to t(")")),
+        "p" to mapOf(TR to t("0")),
+        "a" to mapOf(TL to KeyAction.Special(SpecialKey.TAB), TR to t("`"), BR to dead(Accent.GRAVE)),
+        "s" to mapOf(BL to t("ß"), BR to dead(Accent.ACUTE)),
+        "d" to mapOf(BR to dead(Accent.CIRCUMFLEX)),
+        "f" to mapOf(BR to dead(Accent.TILDE)),
+        "g" to mapOf(TR to t("-"), BL to t("_"), BR to dead(Accent.CEDILLA)),
+        "h" to mapOf(TR to t("="), BL to t("+"), BR to dead(Accent.CARON)),
+        "j" to mapOf(BL to t("{"), BR to t("}")),
+        "k" to mapOf(BL to t("["), BR to t("]")),
+        "l" to mapOf(TR to t("|"), BL to t("\\"), BR to dead(Accent.MACRON)),
+        "c" to mapOf(TR to t("<"), BL to t(".")),
+        "v" to mapOf(TR to t(">"), BL to t(",")),
+        "b" to mapOf(TR to t("?"), BL to t("/")),
+        "n" to mapOf(TR to t(":"), BL to t(";")),
+        "m" to mapOf(TR to t("\""), BL to t("'"))
     )
+
+    /**
+     * The spots of each letter row, named as on QWERTY. The last ones only exist on layouts with longer
+     * rows, such as Dvorak.
+     */
+    private val SPOTS = listOf("qwertyuiop", "asdfghjkl;", "zxcvbnm,.")
 
     /**
      * Letter keys for one row of [layout]. Corners belong to the spot, not the letter: each key gets
@@ -203,9 +242,9 @@ object Layouts {
      * stay where they are whichever layout is picked.
      */
     private fun letterKeys(layout: LetterLayout, row: Int, width: Float): List<Key> {
-        val qwerty = LetterLayout.QWERTY.rows[row]
+        val spots = SPOTS[row]
         return layout.rows[row].mapIndexed { i, c ->
-            val spot = qwerty.getOrNull(i)
+            val spot = spots[i].toString()
             Key(KeyAction.Text(c.toString()), c.toString(), width, corners = letterCorners[spot].orEmpty(), spot = spot)
         }
     }
@@ -218,18 +257,20 @@ object Layouts {
 
     private val ctrlKey = Key(
         KeyAction.Ctrl,
-        "ctrl",
+        "Ctrl",
         1.25f,
         KeyStyle.FUNCTION,
-        corners = mapOf(TL to KeyAction.Special(SpecialKey.HOME), TR to KeyAction.Special(SpecialKey.END))
+        corners = mapOf(TL to KeyAction.Special(SpecialKey.HOME), TR to KeyAction.Special(SpecialKey.END)),
+        spot = "ctrl"
     )
 
     private val enterKey = Key(
         KeyAction.Enter,
-        "return",
+        "Return",
         2f,
         KeyStyle.ENTER,
-        corners = mapOf(TL to KeyAction.Special(SpecialKey.PAGE_UP), BL to KeyAction.Special(SpecialKey.PAGE_DOWN))
+        corners = mapOf(TL to KeyAction.Special(SpecialKey.PAGE_UP), BL to KeyAction.Special(SpecialKey.PAGE_DOWN)),
+        spot = "return"
     )
 
     private val fnKey = Key(
@@ -242,14 +283,15 @@ object Layouts {
             TR to KeyAction.SwitchKeyboard,
             BL to KeyAction.Emoji,
             BR to KeyAction.Settings
-        )
+        ),
+        spot = "fn"
     )
 
     private val bottomRow = KeyRow(
         listOf(
             ctrlKey,
             fnKey,
-            Key(KeyAction.Space, "space", 5.5f, KeyStyle.SPACE),
+            Key(KeyAction.Space, "Space", 5.5f, KeyStyle.SPACE),
             enterKey
         )
     )
@@ -319,9 +361,30 @@ object Layouts {
         )
     )
 
-    fun forPage(page: KeyboardPage, layout: LetterLayout = LetterLayout.QWERTY): KeyboardLayout = when (page) {
-        KeyboardPage.LETTERS -> letters(layout)
-        KeyboardPage.NUMBERS -> numbers
-        KeyboardPage.FN -> fn
+    /** Every spot with corners of its own, with the corners it has unless the user changes them. */
+    val defaultCorners: Corners =
+        SPOTS.flatMap { row -> row.map { it.toString() } }.associateWith { letterCorners[it].orEmpty() } +
+            listOf(ctrlKey, fnKey, enterKey).associate { it.spot!! to it.corners }
+
+    private var custom: Corners = defaultCorners
+    private val customPages = HashMap<Pair<KeyboardPage, LetterLayout>, KeyboardLayout>()
+
+    /** A page of keys with these [corners]. The same arguments give the same object until the corners change. */
+    fun forPage(page: KeyboardPage, layout: LetterLayout = LetterLayout.QWERTY, corners: Corners = defaultCorners): KeyboardLayout {
+        val original = when (page) {
+            KeyboardPage.LETTERS -> letters(layout)
+            KeyboardPage.NUMBERS -> numbers
+            KeyboardPage.FN -> fn
+        }
+        if (corners == defaultCorners) return original
+        if (corners != custom) {
+            custom = corners
+            customPages.clear()
+        }
+        return customPages.getOrPut(page to layout) {
+            original.copy(rows = original.rows.map { row -> row.copy(keys = row.keys.map { it.withCorners(corners) }) })
+        }
     }
+
+    private fun Key.withCorners(corners: Corners) = if (spot == null) this else copy(corners = corners[spot].orEmpty())
 }

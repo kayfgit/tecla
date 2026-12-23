@@ -2,7 +2,14 @@ package app.tecla.keyboard.settings
 
 import app.tecla.keyboard.logic.CursorSpeed
 import app.tecla.keyboard.logic.RepeatTiming
+import app.tecla.keyboard.model.Accent
+import app.tecla.keyboard.model.Corner
+import app.tecla.keyboard.model.CornerCodec
+import app.tecla.keyboard.model.EditCommand
+import app.tecla.keyboard.model.KeyAction
+import app.tecla.keyboard.model.Layouts
 import app.tecla.keyboard.model.LetterLayout
+import app.tecla.keyboard.model.SpecialKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -114,5 +121,25 @@ class KeyboardSettingsTest {
     fun `repeat rates turn into intervals`() {
         assertEquals(33L, intervalForRate(30))
         assertEquals(13L, intervalForRate(75))
+    }
+
+    @Test
+    fun `corners keep their defaults until changed`() {
+        assertEquals(Layouts.defaultCorners, default.corners)
+        val s = read("corner_q_top_right" to "text:hello there", "corner_z_top_left" to "edit:UNDO", "corner_w_top_left" to "none")
+        assertEquals(KeyAction.Text("hello there"), s.corners["q"]?.get(Corner.TOP_RIGHT))
+        assertEquals(KeyAction.Special(SpecialKey.ESCAPE), s.corners["q"]?.get(Corner.BOTTOM_RIGHT))
+        assertEquals(KeyAction.Edit(EditCommand.UNDO), s.corners["z"]?.get(Corner.TOP_LEFT))
+        assertEquals(null, s.corners["w"]?.get(Corner.TOP_LEFT))
+        assertEquals(default.corners, read("corner_q_top_right" to "key:NO_SUCH_KEY", "corner_e_top_left" to 5).corners)
+    }
+
+    @Test
+    fun `everything a corner can hold is saved and read back`() {
+        val actions = Accent.entries.map { KeyAction.Dead(it) } + SpecialKey.entries.map { KeyAction.Special(it) } +
+            CornerCodec.EDIT_COMMANDS.map { KeyAction.Edit(it) } + CornerCodec.KEYBOARD_ACTIONS.values +
+            listOf("a", ":", "text:", " ", "👩‍💻", "none").map { KeyAction.Text(it) }
+        for (action in actions) assertEquals(action, CornerCodec.decode(CornerCodec.encode(action)))
+        assertEquals(null, CornerCodec.decode(CornerCodec.encode(null)))
     }
 }

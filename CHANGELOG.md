@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Corner symbols can be changed: Settings has a picture of the keyboard where
+  you touch a key and choose what goes in each of its corners, on the letters
+  and on Ctrl, Fn and Return. A corner can hold a symbol, an emoji, a whole
+  phrase, an accent, a computer key (Esc, arrows, F1-F12), an edit command such
+  as copy or undo, a keyboard action, or nothing.
 - Pull to finish: type a few letters of a word, then swipe up on the space bar
   to complete it. Slide sideways for other choices, or back down to cancel.
   It takes the start of a word (keyb), some of its letters (kbrd), a word
@@ -93,6 +98,7 @@ All notable changes to this project are documented here. The format follows
   Before, quick triple taps left caps lock on.
 
 ### Changed
+- Words on keys and buttons start with a capital letter (Space, Ctrl, Esc).
 - The settings screen opens a page per topic instead of one long list.
 - Corner symbols are easier to read in the light and dark themes, and "esc" no
   longer overlaps the tail of the q.

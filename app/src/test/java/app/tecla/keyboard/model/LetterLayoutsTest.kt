@@ -1,6 +1,9 @@
 package app.tecla.keyboard.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LetterLayoutsTest {
@@ -83,5 +86,27 @@ class LetterLayoutsTest {
         assertEquals(LetterLayout.QWERTY, LetterLayout.fromName(null))
         assertEquals(LetterLayout.QWERTY, LetterLayout.fromName("NOT_A_LAYOUT"))
         assertEquals(LetterLayout.DVORAK, LetterLayout.fromName("DVORAK"))
+    }
+
+    @Test
+    fun `changed corners show up on every layout and page, and the same corners give the same page`() {
+        val undo = KeyAction.Edit(EditCommand.UNDO)
+        val corners = Layouts.defaultCorners + ("w" to mapOf(Corner.TOP_LEFT to undo)) + ("ctrl" to emptyMap())
+        for (layout in LetterLayout.entries) {
+            val page = Layouts.forPage(KeyboardPage.LETTERS, layout, corners)
+            assertEquals(mapOf(Corner.TOP_LEFT to undo), page.rows[0].keys[1].corners)
+            assertEquals(Layouts.letters(layout).rows[0].keys[2], page.rows[0].keys[2])
+            assertSame(page, Layouts.forPage(KeyboardPage.LETTERS, layout, corners.toMap()))
+        }
+        assertTrue(Layouts.forPage(KeyboardPage.FN, corners = corners).rows.last().keys.first().corners.isEmpty())
+    }
+
+    @Test
+    fun `phrases are shortened in the corner, whole emoji are not cut`() {
+        assertEquals("abcd", KeyAction.Text("abcd").cornerLabel)
+        assertEquals("abc…", KeyAction.Text("abcde").cornerLabel)
+        assertEquals("👍👍👍…", KeyAction.Text("👍👍👍👍👍").cornerLabel)
+        assertFalse(KeyAction.Text("abcde").repeatsWhenHeld)
+        assertTrue(KeyAction.Text("👍").repeatsWhenHeld)
     }
 }

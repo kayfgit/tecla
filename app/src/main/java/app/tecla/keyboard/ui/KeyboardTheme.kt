@@ -1,5 +1,9 @@
 package app.tecla.keyboard.ui
 
+import android.content.Context
+import android.content.res.Configuration
+import app.tecla.keyboard.settings.ThemeChoice
+
 /** iPhone-like keyboard colors (ARGB). */
 data class KeyboardTheme(
     val background: Int,
@@ -14,6 +18,17 @@ data class KeyboardTheme(
     val accentHint: Int
 ) {
     companion object {
+        /** The colors for a theme setting; "system" follows the phone's dark mode. */
+        fun of(choice: ThemeChoice, context: Context): KeyboardTheme = when (choice) {
+            ThemeChoice.BLACKOUT -> BLACKOUT
+            ThemeChoice.DARK -> DARK
+            ThemeChoice.LIGHT -> LIGHT
+            ThemeChoice.SYSTEM -> {
+                val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+                if (night == Configuration.UI_MODE_NIGHT_YES) BLACKOUT else LIGHT
+            }
+        }
+
         /** Pure black background with dark keys; the default theme. */
         val BLACKOUT = KeyboardTheme(
             background = 0xFF000000.toInt(),

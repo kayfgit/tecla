@@ -39,8 +39,11 @@ import app.tecla.keyboard.model.KeyboardGeometry
 import app.tecla.keyboard.model.KeyboardPage
 import app.tecla.keyboard.model.PanelItem
 import app.tecla.keyboard.model.PlacedKey
+import app.tecla.keyboard.model.beside
 import app.tecla.keyboard.model.cornerLabel
 import app.tecla.keyboard.model.heldAction
+import app.tecla.keyboard.model.isLeft
+import app.tecla.keyboard.model.isTop
 import app.tecla.keyboard.settings.KeyboardSettings
 import kotlin.math.abs
 import kotlin.math.max
@@ -267,14 +270,16 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         // Sizes follow the button, so everything still fits with short rows.
         val size = min(dp(22f), r.height() * 0.48f)
         val top = r.top + (r.height() - size) * 0.28f
-        val icon = command.icon?.let { id -> icons.getOrPut(command) { AppCompatResources.getDrawable(context, id)!!.mutate() } }
-        icon?.apply {
-            setTint(color)
-            setBounds((r.centerX() - size / 2).toInt(), top.toInt(), (r.centerX() + size / 2).toInt(), (top + size).toInt())
-            draw(canvas)
-        }
+        drawIcon(canvas, command, r.centerX() - size / 2, top, size, color)
         labelBox.set(r.left, top + size, r.right, r.bottom)
         drawFitted(canvas, command.label, labelBox, min(sp(11f), r.height() * 0.24f), color)
+    }
+
+    private fun drawIcon(canvas: Canvas, command: EditCommand, left: Float, top: Float, size: Float, color: Int) {
+        val icon = command.icon?.let { id -> icons.getOrPut(command) { AppCompatResources.getDrawable(context, id)!!.mutate() } } ?: return
+        icon.setTint(color)
+        icon.setBounds(left.toInt(), top.toInt(), (left + size).toInt(), (top + size).toInt())
+        icon.draw(canvas)
     }
 
     /** How a copied text starts, on two lines, split at a space if there is one. */
@@ -350,6 +355,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         }
         if (key.action == KeyAction.Space && settings.pull && settings.cornerHints) drawPullHint(canvas, r)
         if (cornersEnabled(key)) for ((corner, cornerAction) in key.corners) drawCorner(canvas, r, key, corner, cornerAction)
+        if (key.spot != null && key.spot == pickedSpot) {
+            strokePaint.color = theme.accent
+            canvas.drawRoundRect(r, keyRadius, keyRadius, strokePaint)
+        }
     }
 
     /** Corners on letters and on ctrl / return can be turned off; the Fn key's corners always work. */
@@ -374,11 +383,18 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             drawAccentHint(canvas, r, corner, action)
             return
         }
+        if (action is KeyAction.Edit) {
+            val size = dp(11f)
+            val x = if (corner.isLeft) r.left + dp(3f) else r.right - dp(3f) - size
+            val y = if (corner.isTop) r.top + dp(3f) else r.bottom - dp(3f) - size
+            drawIcon(canvas, action.command, x, y, size, hintColor)
+            return
+        }
         val label = action.cornerLabel
         val word = label.length > 2
         // A word below a letter sits lower and smaller, clear of tails (q).
-        val belowLetter = word && corner == Corner.BOTTOM_RIGHT && key.style == KeyStyle.CHARACTER
-        val size = sp(
+        val belowLetter = word && !corner.isTop && key.style == KeyStyle.CHARACTER
+        val full = sp(
             if (belowLetter) {
                 8.5f
             } else if (word) {
@@ -387,9 +403,16 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 11f
             }
         )
+        // Two wide things side by side share the width of the key.
+        val neighbor = key.corners[corner.beside]
+        val crowded = word && (neighbor is KeyAction.Edit || (neighbor?.cornerLabel?.length ?: 0) > 2)
+        textPaint.typeface = Typeface.DEFAULT
+        textPaint.textSize = full * settings.labelScale
+        val room = r.width() / 2 - dp(5f)
+        val size = if (crowded) full * (room / textPaint.measureText(label)).coerceIn(0.6f, 1f) else full
         val color = if (isCornerActive(action)) theme.accent else hintColor
-        val left = corner == Corner.TOP_LEFT || corner == Corner.BOTTOM_LEFT
-        val top = corner == Corner.TOP_LEFT || corner == Corner.TOP_RIGHT
+        val left = corner.isLeft
+        val top = corner.isTop
         val inset = dp(4f)
         val x = if (left) r.left + inset else r.right - inset
         val y = if (top) r.top + dp(8f) else r.bottom - dp(if (belowLetter) 5.5f else 8f)
@@ -407,8 +430,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         textPaint.textAlign = Paint.Align.LEFT
         textPaint.color = if (isCornerActive(action)) theme.accent else theme.accentHint
         textPaint.getTextBounds(mark, 0, mark.length, textBounds)
-        val left = corner == Corner.TOP_LEFT || corner == Corner.BOTTOM_LEFT
-        val top = corner == Corner.TOP_LEFT || corner == Corner.TOP_RIGHT
+        val left = corner.isLeft
+        val top = corner.isTop
         val cx = if (left) r.left + dp(8f) else r.right - dp(8f)
         val cy = if (top) r.top + dp(8f) else r.bottom - dp(8f)
         canvas.drawText(mark, cx - textBounds.exactCenterX(), cy - textBounds.exactCenterY(), textPaint)
@@ -615,9 +638,16 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         strokePaint.strokeWidth = oldWidth
 
         val cornerAction = p.corner?.let { pk.key.corners[it] }
+        if (cornerAction is KeyAction.Edit) {
+            val size = dp(30f)
+            drawIcon(canvas, cornerAction.command, (headLeft + headRight - size) / 2, (headTop + headBottom - size) / 2, size, theme.accent)
+            return
+        }
         val label = if (cornerAction != null) cornerAction.cornerLabel else letterCase(pk.key.label)
         val color = if (cornerAction != null) theme.accent else theme.keyText
-        drawLabel(canvas, label, (headLeft + headRight) / 2, (headTop + headBottom) / 2, sp(34f), color)
+        // Words get smaller to fit.
+        labelBox.set(headLeft, headTop, headRight, headBottom)
+        drawFitted(canvas, label, labelBox, sp(34f), color)
     }
 
     // ---------------------------------------------------------------- touch
@@ -651,8 +681,40 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private var selecting = false
     private val handler = Handler(Looper.getMainLooper())
 
+    /**
+     * Turns this into a picture of the keyboard to choose a key on, for the settings: instead of typing,
+     * touching a key with corners calls this with it, and with the corner if the finger swiped to one.
+     */
+    var onKeyPicked: ((Key, Corner?) -> Unit)? = null
+
+    /** The spot of the key to outline. */
+    var pickedSpot: String? = null
+        set(value) {
+            field = value
+            invalidate()
+        }
+    private var pickX = 0f
+    private var pickY = 0f
+
+    private fun pickKey(event: MotionEvent, picked: (Key, Corner?) -> Unit): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (event.y < previewSpace) return false
+                pickX = event.x
+                pickY = event.y
+            }
+            MotionEvent.ACTION_UP -> {
+                val key = geometry().keyAt(pickX, pickY)?.key ?: return true
+                val corner = cornerOf(event.x - pickX, event.y - pickY, dp(settings.cornerSwipeDp.toFloat()))
+                if (key.spot != null) picked(key, corner)
+            }
+        }
+        return true
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        onKeyPicked?.let { return pickKey(event, it) }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = event.actionIndex

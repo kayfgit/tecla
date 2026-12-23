@@ -1,6 +1,7 @@
 package app.tecla.keyboard.settings
 
 import app.tecla.keyboard.logic.RepeatTiming
+import app.tecla.keyboard.model.Corners
 import app.tecla.keyboard.model.EditCommand
 import app.tecla.keyboard.model.EditSlot
 import app.tecla.keyboard.model.LetterLayout
@@ -21,6 +22,7 @@ data class KeyboardSettings(
     val hintStrength: Int,
     val enterLabels: Boolean,
     val letterLayout: LetterLayout,
+    val corners: Corners,
     val haptics: Boolean,
     val autoCaps: Boolean,
     val autoCapsTapTurnsOff: Boolean,
@@ -70,6 +72,9 @@ data class KeyboardSettings(
                 hintStrength = HINT_STRENGTH.read(source),
                 enterLabels = ENTER_LABELS.read(source),
                 letterLayout = LetterLayout.fromName(LETTER_LAYOUT.read(source)),
+                corners = CORNERS.groupBy { it.spot }.mapValues { (_, all) ->
+                    buildMap { for (s in all) s.read(source)?.let { put(s.corner, it) } }
+                },
                 haptics = HAPTICS.read(source),
                 autoCaps = AUTO_CAPS.read(source),
                 autoCapsTapTurnsOff = SHIFT_AFTER_AUTO_CAPS.read(source) == "off",

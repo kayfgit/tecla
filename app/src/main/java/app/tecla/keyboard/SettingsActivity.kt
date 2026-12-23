@@ -14,6 +14,7 @@ import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.SeekBarPreference
 import androidx.preference.SwitchPreferenceCompat
 import app.tecla.keyboard.settings.Choice
+import app.tecla.keyboard.settings.CornerSetting
 import app.tecla.keyboard.settings.Section
 import app.tecla.keyboard.settings.Setting
 import app.tecla.keyboard.settings.SettingsSpec
@@ -33,7 +34,8 @@ class SettingsActivity : AppCompatActivity() {
 
     /** Opens the page of one section. */
     private fun open(section: Section) {
-        val page = SettingsFragment().apply { arguments = bundleOf(SECTION to section.title) }
+        val page = if (section.items.first() is CornerSetting) CornersFragment() else SettingsFragment()
+        page.arguments = bundleOf(SECTION to section.title)
         supportFragmentManager.beginTransaction()
             .replace(R.id.settings_container, page)
             .addToBackStack(section.title)
@@ -97,6 +99,7 @@ class SettingsActivity : AppCompatActivity() {
         private fun preferenceFor(setting: Setting): Preference {
             val context = preferenceManager.context
             val pref = when (setting) {
+                is CornerSetting -> error("Corners are edited in CornersFragment")
                 is Toggle -> SwitchPreferenceCompat(context).apply {
                     setDefaultValue(setting.default)
                     summary = setting.summary
@@ -150,7 +153,7 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private companion object {
+    companion object {
         const val SECTION = "section"
     }
 }

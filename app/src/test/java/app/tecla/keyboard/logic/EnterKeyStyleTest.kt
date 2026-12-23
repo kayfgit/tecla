@@ -19,11 +19,11 @@ class EnterKeyStyleTest {
 
     @Test
     fun `editor actions keep their word, main actions are accented`() {
-        assertEquals(EnterKeyStyle("go", true), enterKeyStyle(EditorInfo.IME_ACTION_GO))
-        assertEquals(EnterKeyStyle("search", true), enterKeyStyle(EditorInfo.IME_ACTION_SEARCH))
-        assertEquals(EnterKeyStyle("send", true), enterKeyStyle(EditorInfo.IME_ACTION_SEND))
-        assertEquals(EnterKeyStyle("done", true), enterKeyStyle(EditorInfo.IME_ACTION_DONE))
-        assertEquals(EnterKeyStyle("next", false), enterKeyStyle(EditorInfo.IME_ACTION_NEXT))
-        assertEquals(EnterKeyStyle("previous", false), enterKeyStyle(EditorInfo.IME_ACTION_PREVIOUS))
+        assertEquals(EnterKeyStyle("Go", true), enterKeyStyle(EditorInfo.IME_ACTION_GO))
+        assertEquals(EnterKeyStyle("Search", true), enterKeyStyle(EditorInfo.IME_ACTION_SEARCH))
+        assertEquals(EnterKeyStyle("Send", true), enterKeyStyle(EditorInfo.IME_ACTION_SEND))
+        assertEquals(EnterKeyStyle("Done", true), enterKeyStyle(EditorInfo.IME_ACTION_DONE))
+        assertEquals(EnterKeyStyle("Next", false), enterKeyStyle(EditorInfo.IME_ACTION_NEXT))
+        assertEquals(EnterKeyStyle("Previous", false), enterKeyStyle(EditorInfo.IME_ACTION_PREVIOUS))
     }
 }

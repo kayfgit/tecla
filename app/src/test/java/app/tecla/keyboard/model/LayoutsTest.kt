@@ -108,7 +108,7 @@ class LayoutsTest {
     fun `corner hints on the narrow ctrl key are short`() {
         assertEquals("|←", SpecialKey.HOME.hint)
         assertEquals("→|", SpecialKey.END.hint)
-        assertEquals("pg up", SpecialKey.PAGE_UP.hint)
+        assertEquals("Pg up", SpecialKey.PAGE_UP.hint)
     }
 
     @Test
@@ -177,9 +177,9 @@ class LayoutsTest {
     @Test
     fun `corner labels for symbols, keys and modifiers`() {
         assertEquals("!", KeyAction.Text("!").cornerLabel)
-        assertEquals("esc", KeyAction.Special(SpecialKey.ESCAPE).cornerLabel)
+        assertEquals("Esc", KeyAction.Special(SpecialKey.ESCAPE).cornerLabel)
         assertEquals("|←", KeyAction.Special(SpecialKey.HOME).cornerLabel)
-        assertEquals("alt", KeyAction.Alt.cornerLabel)
+        assertEquals("Alt", KeyAction.Alt.cornerLabel)
     }
 
     @Test

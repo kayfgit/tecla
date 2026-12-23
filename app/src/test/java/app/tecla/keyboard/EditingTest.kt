@@ -177,4 +177,13 @@ class EditingTest {
         edit(EditCommand.DELETE_LINE)
         assertEquals("c\na\nb", text)
     }
+
+    @Test
+    fun `corners can type a phrase as written and run edit commands`() {
+        open()
+        service.onAction(KeyAction.Text("my email"))
+        assertEquals("my email", text)
+        service.onAction(KeyAction.Edit(EditCommand.DUPLICATE_LINE))
+        assertEquals("my email\nmy email", text)
+    }
 }

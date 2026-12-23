@@ -1,8 +1,12 @@
 package app.tecla.keyboard.settings
 
 import app.tecla.keyboard.logic.CursorSpeed
+import app.tecla.keyboard.model.Corner
+import app.tecla.keyboard.model.CornerCodec
 import app.tecla.keyboard.model.EditCommand
 import app.tecla.keyboard.model.EditSlot
+import app.tecla.keyboard.model.KeyAction
+import app.tecla.keyboard.model.Layouts
 import app.tecla.keyboard.model.LetterLayout
 
 /** Where saved settings are read from: SharedPreferences in the app, a plain map in tests. */
@@ -57,6 +61,16 @@ data class Choice(
     fun read(source: SettingsSource): String = source.string(key)?.takeIf { v -> options.any { it.value == v } } ?: default
 }
 
+/** What sits in one [corner] of the key at [spot]; edited on a page of its own. */
+data class CornerSetting(val spot: String, val corner: Corner, val default: KeyAction?) : Setting {
+    override val key = "corner_${spot}_${corner.name.lowercase()}"
+    override val title = "${corner.title} of $spot"
+    override val summary = "What swiping to this corner does"
+
+    fun read(source: SettingsSource): KeyAction? =
+        source.string(key)?.takeIf { CornerCodec.isValid(it) }.let { if (it == null) default else CornerCodec.decode(it) }
+}
+
 data class Section(val title: String, val summary: String, val items: List<Setting>)
 
 /**
@@ -94,7 +108,7 @@ object SettingsSpec {
     val HINT_STRENGTH =
         Slider("hint_strength", "Corner symbol strength", "How strongly the symbols in the corners stand out", 100, 40, 200, "%", step = 10)
     val ENTER_LABELS =
-        Toggle("enter_labels", "Words on the return key", "Show go, search, send, done, next or previous instead of the arrow", true)
+        Toggle("enter_labels", "Words on the return key", "Show Go, Search, Send, Done, Next or Previous instead of the arrow", true)
 
     // ------------------------------------------------------------ layout
     val LETTER_LAYOUT = Choice(
@@ -143,8 +157,8 @@ object SettingsSpec {
 
     val NAVIGATION_CORNERS = Toggle(
         "navigation_corners",
-        "Corner swipes on ctrl and return",
-        "Swipe ctrl to its top corners for Home and End, and return to its left corners for Page Up and Page Down",
+        "Corner swipes on Ctrl and Return",
+        "Swipe Ctrl to its top corners for Home and End, and Return to its left corners for Page Up and Page Down",
         true
     )
 
@@ -309,9 +323,9 @@ object SettingsSpec {
     }
 
     // ------------------------------------------------------------ shortcuts
-    val CTRL_HOLD = Toggle("ctrl_hold", "Hold ctrl for shortcuts", "Hold ctrl while pressing keys, as well as tapping it first", true)
+    val CTRL_HOLD = Toggle("ctrl_hold", "Hold Ctrl for shortcuts", "Hold Ctrl while pressing keys, as well as tapping it first", true)
     val SHORTCUT_SHIFT =
-        Toggle("shortcut_shift", "Shift in shortcuts", "Use shift with ctrl, alt, Tab, Home, End and the arrows (Ctrl+Shift+V)", true)
+        Toggle("shortcut_shift", "Shift in shortcuts", "Use Shift with Ctrl, Alt, Tab, Home, End and the arrows (Ctrl+Shift+V)", true)
 
     // ------------------------------------------------------------ fn and emoji
     val FN_LONG_PRESS = Toggle("fn_long_press", "Hold Fn to pick a keyboard", "Long-press Fn to open the keyboard picker", true)
@@ -320,6 +334,10 @@ object SettingsSpec {
     val EMOJI_RECENTS =
         Slider("emoji_recents", "Recent emoji kept", "How many recent emoji to remember (0 turns recents off)", 40, 0, 100, "emoji")
 
+    val CORNERS: List<CornerSetting> = Layouts.defaultCorners.flatMap { (spot, corners) ->
+        Corner.entries.map { CornerSetting(spot, it, corners[it]) }
+    }
+
     val sections = listOf(
         Section(
             "Look",
@@ -327,6 +345,7 @@ object SettingsSpec {
             listOf(THEME, KEY_HEIGHT, KEY_HEIGHT_LANDSCAPE, LABEL_SIZE, KEY_PREVIEW, CORNER_HINTS, HINT_STRENGTH, ENTER_LABELS)
         ),
         Section("Layout", "QWERTY, QWERTZ, AZERTY, Dvorak, Colemak…", listOf(LETTER_LAYOUT)),
+        Section("Corner symbols", "Choose what is in every key's corners", CORNERS),
         Section(
             "Typing",
             "Vibration, capitals, corner swipes",
