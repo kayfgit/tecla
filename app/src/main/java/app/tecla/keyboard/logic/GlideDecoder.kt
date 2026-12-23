@@ -1,7 +1,6 @@
 package app.tecla.keyboard.logic
 
 import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
@@ -53,25 +52,38 @@ class GlideDecoder(private val keys: GlideKeys, aim: Aim = Aim()) {
     private val endX = FloatArray(GlideKeys.LETTERS) { keys.x(it) + aim.expected(it, end = true).first }
     private val endY = FloatArray(GlideKeys.LETTERS) { keys.y(it) + aim.expected(it, end = true).second }
 
+    /** The most that this user's aim can change the length of a word's line. */
+    private val aimed = (0 until GlideKeys.LETTERS).filter { keys.has(it) }.maxOfOrNull {
+        distance(startX[it] - keys.x(it), startY[it] - keys.y(it)) + distance(endX[it] - keys.x(it), endY[it] - keys.y(it))
+    }?.times(2) ?: 0f
+
+    /** From point [i] of the line to a letter. */
+    private fun gap(i: Int, letter: Int) = distance(gx[i] - keys.x(letter), gy[i] - keys.y(letter))
+
     private class Match(val word: String, val folded: String, val prior: Float, var score: Float)
 
-    /** The best [limit] words for [path], best first. */
-    fun decode(path: GlidePath, context: GlideContext, limit: Int): List<ScoredWord> {
+    /** The best [limit] words for [path], best first. Those that cannot score more than [least] may be left out. */
+    fun decode(path: GlidePath, context: GlideContext, limit: Int, least: Float = Float.NEGATIVE_INFINITY): List<ScoredWord> {
         if (path.size < 2) return emptyList()
         val length = path.length / keys.unit
         resample(path, quickX, quickY)
         resample(path, gx, gy)
         val starts = if (path.openStart) along(0, 1) else near(gx[0], gy[0], startX, startY, START_REACH)
         val ends = if (path.openEnd) along(POINTS - 1, -1) else near(gx[POINTS - 1], gy[POINTS - 1], endX, endY, END_REACH)
+        val longest = length * 1.6f + 1.5f
+        val shortest = length * 0.6f - 1f
         val best = ArrayList<Match>(KEEP + 1)
+        // The line only takes away from how likely a word is; earlier corrections may add to it.
+        val leastPrior = least - if (context.corrections.isEmpty()) 0f else MOST_CORRECTION
 
         fun consider(word: String, folded: String, prior: Float) {
-            val worst = if (best.size < KEEP) Float.NEGATIVE_INFINITY else best.last().score
+            // Far behind the best so far is as good as lost, even before there are enough words.
+            val behind = if (best.isEmpty()) Float.NEGATIVE_INFINITY else best[0].score - FAR_BEHIND
+            val worst = max(least - CLOSER, if (best.size < KEEP) behind else max(behind, best.last().score))
             if (prior <= worst || !prepare(folded, path)) return
             val total = cornersLength()
-            if (total > length * 1.6f + 1.5f || total < length * 0.6f - 1f) return
-            layTemplate(total, QUICK_POINTS)
-            val score = prior - SHAPE_WEIGHT * meanDistance((prior - worst) / SHAPE_WEIGHT)
+            if (total > longest || total < shortest) return
+            val score = prior - SHAPE_WEIGHT * quickDistance(total, (prior - worst) / SHAPE_WEIGHT)
             if (score <= worst) return
             var i = best.size
             while (i > 0 && best[i - 1].score < score) i--
@@ -80,22 +92,32 @@ class GlideDecoder(private val keys: GlideKeys, aim: Aim = Aim()) {
         }
 
         context.lexicons.forEachIndexed { l, lexicon ->
+            val language = context.languages[l]
+            val lengths = keys.lengths(lexicon)
             for (s in starts) {
                 for (e in ends) {
+                    // Most words are much longer or shorter than the line: skip those without looking closer.
+                    val open = (if (path.openStart) gap(0, s) else 0f) + if (path.openEnd) gap(POINTS - 1, e) else 0f
+                    val most = longest - open + aimed
+                    val fewest = shortest - open - aimed
                     for (i in lexicon.between(s, e)) {
-                        consider(lexicon.words[i], lexicon.folded[i], context.languages[l] + prior(i.toFloat()))
+                        val prior = language + if (i < PRIORS.size) PRIORS[i] else prior(i.toFloat())
+                        // The rest are even less common.
+                        if (prior <= leastPrior || (best.size == KEEP && prior <= best.last().score)) break
+                        if (lengths[i].isNaN()) lengths[i] = keys.lengthOf(lexicon.folded[i])
+                        if (lengths[i] in fewest..most) consider(lexicon.words[i], lexicon.folded[i], prior)
                     }
                 }
             }
         }
         for ((word, folded, prior) in context.own) {
-            if (folded.isEmpty() || folded.first() - 'a' !in starts || folded.last() - 'a' !in ends) continue
+            if (prior <= leastPrior || folded.isEmpty() || folded.first() - 'a' !in starts || folded.last() - 'a' !in ends) continue
             consider(word, folded, prior)
         }
 
         for (m in best) {
             prepare(m.folded, path)
-            layTemplate(cornersLength(), POINTS)
+            layTemplate(cornersLength())
             m.score = m.prior - SHAPE_WEIGHT * warpedDistance() - endCost() - openCost(m.folded, path)
         }
         // Held back but not ruled out: if nothing else comes close, it was deleted for another reason.
@@ -136,9 +158,9 @@ class GlideDecoder(private val keys: GlideKeys, aim: Aim = Aim()) {
     /** The letters whose keys are within [reach] of a point, and always the closest one. */
     private fun near(x: Float, y: Float, xs: FloatArray, ys: FloatArray, reach: Float): List<Int> {
         val present = (0 until GlideKeys.LETTERS).filter { keys.has(it) }
-        fun distance(letter: Int) = hypot(xs[letter] - x, ys[letter] - y)
-        val closest = present.minByOrNull { distance(it) }
-        return present.filter { it == closest || distance(it) < reach }
+        fun miss(letter: Int) = distance(xs[letter] - x, ys[letter] - y)
+        val closest = present.minByOrNull { miss(it) }
+        return present.filter { it == closest || miss(it) < reach }
     }
 
     /**
@@ -154,7 +176,7 @@ class GlideDecoder(private val keys: GlideKeys, aim: Aim = Aim()) {
             var i = from
             var close = false
             while (keys.has(letter) && !close) {
-                close = hypot(keys.x(letter) - gx[i], keys.y(letter) - gy[i]) < ALONG_REACH
+                close = distance(keys.x(letter) - gx[i], keys.y(letter) - gy[i]) < ALONG_REACH
                 if (i == to) break
                 i += step
             }
@@ -165,7 +187,7 @@ class GlideDecoder(private val keys: GlideKeys, aim: Aim = Aim()) {
     private fun isStraight(from: Int, to: Int, step: Int): Boolean {
         val dx = gx[to] - gx[from]
         val dy = gy[to] - gy[from]
-        val length = max(0.01f, hypot(dx, dy))
+        val length = max(0.01f, distance(dx, dy))
         var i = from + step
         while (i != to) {
             if (abs((gx[i] - gx[from]) * dy - (gy[i] - gy[from]) * dx) / length > BEND) return false
@@ -208,7 +230,7 @@ class GlideDecoder(private val keys: GlideKeys, aim: Aim = Aim()) {
         corners++
     }
 
-    private fun side(i: Int) = hypot(cornerX[i] - cornerX[i - 1], cornerY[i] - cornerY[i - 1])
+    private fun side(i: Int) = distance(cornerX[i] - cornerX[i - 1], cornerY[i] - cornerY[i - 1])
 
     private fun cornersLength(): Float {
         var sum = 0f
@@ -216,13 +238,13 @@ class GlideDecoder(private val keys: GlideKeys, aim: Aim = Aim()) {
         return sum
     }
 
-    /** Spreads [count] points evenly over the line through the corners. */
-    private fun layTemplate(total: Float, count: Int) {
-        val step = total / (count - 1)
+    /** Spreads points evenly over the line through the corners. */
+    private fun layTemplate(total: Float) {
+        val step = total / (POINTS - 1)
         var i = 1
         var from = 0f
         var length = side(1)
-        for (p in 0 until count) {
+        for (p in 0 until POINTS) {
             val at = p * step
             while (at > from + length && i < corners - 1) {
                 from += length
@@ -241,13 +263,13 @@ class GlideDecoder(private val keys: GlideKeys, aim: Aim = Aim()) {
         val step = path.length / (toX.size - 1)
         var i = 1
         var from = 0f
-        var length = hypot(path.xs[1] - path.xs[0], path.ys[1] - path.ys[0])
+        var length = distance(path.xs[1] - path.xs[0], path.ys[1] - path.ys[0])
         for (p in toX.indices) {
             val at = p * step
             while (at > from + length && i < path.size - 1) {
                 from += length
                 i++
-                length = hypot(path.xs[i] - path.xs[i - 1], path.ys[i] - path.ys[i - 1])
+                length = distance(path.xs[i] - path.xs[i - 1], path.ys[i] - path.ys[i - 1])
             }
             val f = min(1f, (at - from) / length)
             toX[p] = (path.xs[i - 1] + (path.xs[i] - path.xs[i - 1]) * f) / u
@@ -261,13 +283,27 @@ class GlideDecoder(private val keys: GlideKeys, aim: Aim = Aim()) {
         return dx * dx + dy * dy
     }
 
-    /** The mean squared distance between the lines, point by point; gives up once it passes [most]. */
-    private fun meanDistance(most: Float): Float {
+    /**
+     * The mean squared distance between the finger's line and the one through the corners, at a few evenly
+     * spread points. Stops as soon as it passes [most], which is soon for nearly every word.
+     */
+    private fun quickDistance(total: Float, most: Float): Float {
         val stop = most * QUICK_POINTS
+        val step = total / (QUICK_POINTS - 1)
         var sum = 0f
-        for (i in 0 until QUICK_POINTS) {
-            val dx = quickX[i] - tx[i]
-            val dy = quickY[i] - ty[i]
+        var i = 1
+        var from = 0f
+        var length = side(1)
+        for (p in 0 until QUICK_POINTS) {
+            val at = p * step
+            while (at > from + length && i < corners - 1) {
+                from += length
+                i++
+                length = side(i)
+            }
+            val f = if (length == 0f) 0f else min(1f, (at - from) / length)
+            val dx = quickX[p] - (cornerX[i - 1] + (cornerX[i] - cornerX[i - 1]) * f)
+            val dy = quickY[p] - (cornerY[i - 1] + (cornerY[i] - cornerY[i - 1]) * f)
             sum += dx * dx + dy * dy
             if (sum > stop) return Float.POSITIVE_INFINITY
         }
@@ -316,7 +352,11 @@ class GlideDecoder(private val keys: GlideKeys, aim: Aim = Aim()) {
         private const val POINTS = 32
 
         /** How many words are looked at again more closely. */
-        private const val KEEP = 80
+        private const val KEEP = 50
+        private const val FAR_BEHIND = 14f
+
+        /** The most that a word can gain by the closer look. */
+        private const val CLOSER = 8f
         private const val MAX_CORNERS = 34
 
         /** One-letter words are all among the most common ones. */
@@ -347,6 +387,8 @@ class GlideDecoder(private val keys: GlideKeys, aim: Aim = Aim()) {
 
         /** How likely the word at place [rank] of a list is, compared to others. */
         fun prior(rank: Float) = -RANK_WEIGHT * ln(rank + 3f)
+
+        private val PRIORS = FloatArray(30_000) { prior(it.toFloat()) }
 
         /** How likely a word is that the user typed [count] times. */
         fun learnedPrior(count: Int) = prior(3000f / count)

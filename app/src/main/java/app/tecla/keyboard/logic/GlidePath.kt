@@ -1,6 +1,10 @@
 package app.tecla.keyboard.logic
 
-import kotlin.math.hypot
+import java.util.WeakHashMap
+import kotlin.math.sqrt
+
+/** The length of ([dx], [dy]). Many times faster than hypot, which guards against numbers no screen has. */
+internal fun distance(dx: Float, dy: Float) = sqrt(dx * dx + dy * dy)
 
 /**
  * The line a finger drew over the keys, with the time of each point in ms. A word in the middle of a
@@ -24,7 +28,7 @@ class GlidePath(val openStart: Boolean = false) {
 
     fun add(x: Float, y: Float, time: Long = 0) {
         if (size > 0) {
-            val step = hypot(x - xs[size - 1], y - ys[size - 1])
+            val step = distance(x - xs[size - 1], y - ys[size - 1])
             if (step == 0f) return
             length += step
         }
@@ -40,7 +44,7 @@ class GlidePath(val openStart: Boolean = false) {
     }
 
     /** The straight distance from the start to the end. */
-    val reach: Float get() = if (size == 0) 0f else hypot(xs[size - 1] - xs[0], ys[size - 1] - ys[0])
+    val reach: Float get() = if (size == 0) 0f else distance(xs[size - 1] - xs[0], ys[size - 1] - ys[0])
 
     /** The points from [from] up to and including [to], as a line of its own. */
     fun part(from: Int, to: Int, openStart: Boolean, openEnd: Boolean) = GlidePath(openStart).also {
@@ -49,13 +53,13 @@ class GlidePath(val openStart: Boolean = false) {
     }
 
     /** The farthest the line gets from its point [index] after it. */
-    fun reachFrom(index: Int): Float = (index until size).maxOfOrNull { hypot(xs[it] - xs[index], ys[it] - ys[index]) } ?: 0f
+    fun reachFrom(index: Int): Float = (index until size).maxOfOrNull { distance(xs[it] - xs[index], ys[it] - ys[index]) } ?: 0f
 
     /** Whether the line goes straight on from its point [index] to the end. */
     fun isStraightFrom(index: Int): Boolean {
         var sum = 0f
-        for (i in index + 1 until size) sum += hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1])
-        return hypot(xs[size - 1] - xs[index], ys[size - 1] - ys[index]) >= sum * STRAIGHT
+        for (i in index + 1 until size) sum += distance(xs[i] - xs[i - 1], ys[i] - ys[i - 1])
+        return distance(xs[size - 1] - xs[index], ys[size - 1] - ys[index]) >= sum * STRAIGHT
     }
 
     /**
@@ -67,11 +71,11 @@ class GlidePath(val openStart: Boolean = false) {
         var i = 0
         while (i < size) {
             var next = i + 1
-            while (next < size && hypot(xs[next] - xs[i], ys[next] - ys[i]) < radius) next++
+            while (next < size && distance(xs[next] - xs[i], ys[next] - ys[i]) < radius) next++
             if (next == size) break
             val stay = times[next] - times[i]
             if (stay >= ms) {
-                val atStart = hypot(xs[i] - xs[0], ys[i] - ys[0]) < radius * 2 && found.isEmpty()
+                val atStart = distance(xs[i] - xs[0], ys[i] - ys[0]) < radius * 2 && found.isEmpty()
                 found += Rest(if (atStart) next - 1 else (i + next - 1) / 2, stay, atStart)
                 i = next
             } else {
@@ -109,6 +113,24 @@ class GlideKeys(centers: Map<Char, Pair<Float, Float>>, val unit: Float) {
     /** In key widths, like everything the decoder measures. */
     fun x(letter: Int) = x[letter]
     fun y(letter: Int) = y[letter]
+
+    /** How long the line through the letters of each word is, worked out when first needed. */
+    private val lengths = WeakHashMap<Lexicon, FloatArray>()
+
+    fun lengths(lexicon: Lexicon): FloatArray = lengths.getOrPut(lexicon) { FloatArray(lexicon.words.size) { Float.NaN } }
+
+    /** The length of the line through the letters of a [folded] word, or infinity if one of them has no key. */
+    fun lengthOf(folded: String): Float {
+        var sum = 0f
+        var previous = -1
+        for (c in folded) {
+            val letter = c - 'a'
+            if (letter !in 0 until LETTERS || !known[letter]) return Float.POSITIVE_INFINITY
+            if (previous >= 0) sum += distance(x[letter] - x[previous], y[letter] - y[previous])
+            previous = letter
+        }
+        return sum
+    }
 
     companion object {
         const val LETTERS = 26
