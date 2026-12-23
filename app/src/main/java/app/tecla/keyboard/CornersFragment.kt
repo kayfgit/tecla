@@ -14,6 +14,8 @@ import androidx.core.view.setPadding
 import androidx.fragment.app.Fragment
 import androidx.preference.PreferenceManager
 import app.tecla.keyboard.logic.DeleteOp
+import app.tecla.keyboard.logic.GlideKeys
+import app.tecla.keyboard.logic.GlidePath
 import app.tecla.keyboard.model.Accent
 import app.tecla.keyboard.model.Corner
 import app.tecla.keyboard.model.CornerCodec
@@ -204,6 +206,9 @@ class CornersFragment : Fragment(R.layout.fragment_corners) {
         override fun onPasteClip(index: Int) = Unit
         override fun onPull(): List<String> = emptyList()
         override fun onPullPicked(word: String) = Unit
+        override fun onGlideStart() = Unit
+        override fun onGlideMove(path: GlidePath, keys: GlideKeys): String? = null
+        override fun onGlide(path: GlidePath, keys: GlideKeys) = Unit
     }
 
     private companion object {

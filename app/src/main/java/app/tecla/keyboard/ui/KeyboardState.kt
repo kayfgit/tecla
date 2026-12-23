@@ -16,6 +16,8 @@ data class KeyboardState(
     val pendingAccent: Accent? = null,
     val ctrl: Boolean = false,
     val alt: Boolean = false,
+    /** Whether sliding over the letters writes words here. */
+    val glide: Boolean = false,
     /** Recent copies, newest first, shown on the edit panel. */
     val clips: List<String> = emptyList()
 )

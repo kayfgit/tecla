@@ -7,6 +7,8 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import app.tecla.keyboard.logic.DeleteOp
+import app.tecla.keyboard.logic.GlideKeys
+import app.tecla.keyboard.logic.GlidePath
 import app.tecla.keyboard.model.Box
 import app.tecla.keyboard.model.EditCommand
 import app.tecla.keyboard.model.EditPanel
@@ -58,6 +60,11 @@ class KeyboardViewTest {
         override fun onPull() = pullWords
         override fun onPullPicked(word: String) {
             events += "picked $word"
+        }
+        override fun onGlideStart() = Unit
+        override fun onGlideMove(path: GlidePath, keys: GlideKeys): String? = null
+        override fun onGlide(path: GlidePath, keys: GlideKeys) {
+            events += "word"
         }
     }
     private var pullWords = listOf("best", "right", "left")

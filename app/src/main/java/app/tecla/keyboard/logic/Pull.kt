@@ -7,7 +7,35 @@ import kotlin.math.roundToInt
 
 /** The words of one language, most common first, prepared for matching. [home] is whether the phone is set to it. */
 class Lexicon(val words: List<String>, val home: Boolean = false) {
+    /** The part looked at to tell which language is being written. */
+    val common: List<String> = words.subList(0, minOf(words.size, 12000))
     val folded: List<String> = words.map { Pull.fold(it) }
+
+    /** The places of the words by their first and last letter, 26 x 26, most common first. */
+    private val byEnds: Array<IntArray> = run {
+        fun slot(word: String): Int {
+            if (word.length < 2) return -1
+            val first = word.first() - 'a'
+            val last = word.last() - 'a'
+            return if (first in 0..25 && last in 0..25) first * 26 + last else -1
+        }
+        val counts = IntArray(26 * 26)
+        for (word in folded) slot(word).let { if (it >= 0) counts[it]++ }
+        val places = Array(26 * 26) { IntArray(counts[it]) }
+        counts.fill(0)
+        folded.forEachIndexed { i, word -> slot(word).let { if (it >= 0) places[it][counts[it]++] = i } }
+        places
+    }
+
+    /** Places in [words] of those from letter [first] to letter [last] (0 = a). */
+    fun between(first: Int, last: Int): IntArray = byEnds[first * 26 + last]
+
+    /** The place of a [word] in lowercase, or null if it is not in the list. */
+    fun rankOf(word: String): Int? {
+        val folded = Pull.fold(word)
+        if (folded.length < 2 || folded.first() !in 'a'..'z' || folded.last() !in 'a'..'z') return null
+        return between(folded.first() - 'a', folded.last() - 'a').firstOrNull { words[it].equals(word, ignoreCase = true) }
+    }
 }
 
 /**
@@ -26,6 +54,9 @@ object Pull {
         return Normalizer.normalize(word, Normalizer.Form.NFD)
             .filter { it != '\'' && it != '’' && it.category != CharCategory.NON_SPACING_MARK }
             .lowercase()
+            .replace("œ", "oe")
+            .replace("æ", "ae")
+            .replace("ß", "ss")
     }
 
     /**
@@ -40,7 +71,12 @@ object Pull {
 
         fun offer(word: String, folded: String, usage: Float, accents: Float = ACCENTS) {
             // Every kind of match starts with the first letter typed, or the second if they were swapped.
-            if (folded.isEmpty() || (folded[0] != query[0] && folded[0] != query.getOrNull(1))) return
+            if (folded.isEmpty() ||
+                (folded.length < 3 && folded != query) ||
+                (folded[0] != query[0] && folded[0] != query.getOrNull(1))
+            ) {
+                return
+            }
             if (word == typed || (word.equals(typed, ignoreCase = true) && word.none { it.isUpperCase() })) return
             val match = if (folded == query) accents else match(query, folded)
             if (match <= 0f) return
@@ -75,8 +111,8 @@ object Pull {
     private fun languageFits(lexicons: List<Lexicon>, nearby: List<String>, learned: Map<String, Int>): List<Float> {
         val near = nearby.take(NEARBY_WORDS).mapTo(HashSet()) { it.lowercase() }
         val scores = lexicons.map { lex ->
-            val nearHits = lex.words.count { it in near }
-            val learnedHits = lex.words.count { it in learned }
+            val nearHits = lex.common.count { it in near }
+            val learnedHits = lex.common.count { it in learned }
             nearHits + minOf(5f, learnedHits / 10f) + if (lex.home) 2f else 0f
         }
         val best = scores.maxOrNull() ?: 0f

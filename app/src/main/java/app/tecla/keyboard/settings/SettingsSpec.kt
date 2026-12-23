@@ -281,11 +281,38 @@ object SettingsSpec {
             true
         )
 
+    // ------------------------------------------------------------ swipe typing
+    val GLIDE = Toggle(
+        "glide",
+        "Swipe to write words",
+        "Slide a finger through the letters of a word and lift it at the end. Short swipes still reach the corner symbols",
+        true
+    )
+    val GLIDE_DISTANCE = Slider(
+        "glide_distance",
+        "Where a word starts",
+        "How far a swipe towards a corner symbol may go before it counts as a word, in dp. " +
+            "Raise it if corner symbols turn into words",
+        60,
+        30,
+        120,
+        "dp"
+    )
+    val GLIDE_SPACE = Toggle(
+        "glide_space",
+        "Space after a swiped word",
+        "Add a space after the word; typing punctuation next removes it again",
+        true
+    )
+    val GLIDE_DELETE = Toggle("glide_delete", "Delete the whole word", "Delete right after a swiped word removes all of it", true)
+    val GLIDE_TRAIL = Toggle("glide_trail", "Show the line", "Draw the line of the finger over the keys", true)
+    val GLIDE_PREVIEW = Toggle("glide_preview", "Show the word while swiping", "Above the keys, before you lift the finger", true)
+
     // ------------------------------------------------------------ finishing words
     val PULL = Toggle(
         "pull",
         "Pull up on space to finish the word",
-        "Type a few letters, then swipe up on the space bar; slide sideways to choose. Nothing ever changes on its own",
+        "Type a few letters, then swipe up on the space bar; slide sideways to choose. After a swiped word, shows what else it could be",
         true
     )
     val PULL_DISTANCE = Slider("pull_distance", "Pull distance", "How far to swipe up on space, in dp", 20, 10, 60, "dp")
@@ -382,6 +409,13 @@ object SettingsSpec {
                 listOf(HAPTICS, AUTO_CAPS, SHIFT_AFTER_AUTO_CAPS, NUMBERS_PAGE, CORNER_SWIPES, CORNER_SWIPE_DISTANCE, NAVIGATION_CORNERS)
             ),
             Section(
+                "Swipe typing",
+                "Slide through the letters to write a word",
+                R.drawable.ic_settings_glide,
+                0xFF007AFF.toInt(),
+                listOf(GLIDE, GLIDE_DISTANCE, GLIDE_SPACE, GLIDE_DELETE, GLIDE_TRAIL, GLIDE_PREVIEW)
+            ),
+            Section(
                 "Hold to repeat",
                 "Delays and speeds for keys and delete",
                 R.drawable.ic_settings_repeat,
@@ -426,7 +460,14 @@ object SettingsSpec {
                 "Swipe up on space to complete, accent or fix a word",
                 R.drawable.ic_settings_words,
                 0xFFFF2D55.toInt(),
-                listOf(PULL, PULL_DISTANCE, PULL_CHOICES, PULL_SPACE, LEARN_WORDS) + WORD_LANGUAGES.values
+                listOf(PULL, PULL_DISTANCE, PULL_CHOICES, PULL_SPACE)
+            ),
+            Section(
+                "Dictionary",
+                "Languages and learned words",
+                R.drawable.ic_settings_dictionary,
+                0xFF34806B.toInt(),
+                listOf(LEARN_WORDS) + WORD_LANGUAGES.values
             ),
             Section(
                 "Edit panel",

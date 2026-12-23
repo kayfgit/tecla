@@ -16,7 +16,7 @@ import sys
 import msgpack
 
 LANGUAGES = ["en", "es", "fr", "it", "pt"]
-WORDS_PER_LANGUAGE = 12000
+WORDS_PER_LANGUAGE = 30000
 OUT = pathlib.Path(__file__).resolve().parent.parent / "app" / "src" / "main" / "assets" / "words"
 WORD = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
 
@@ -31,6 +31,16 @@ ENGLISH_CAPITALS = set(
 )
 
 
+# Most two-letter entries are abbreviations, so only these are kept.
+TWO_LETTERS = {
+    "en": "to of in is it on be as at he by my or we an so me if up do no us go am oh ok hi ex ha ah mr dr tv ad pm eh",
+    "es": "de la el en no un se es lo su al me si te mi le ya ha yo tu ni va he él sí ir da sé ti tú mí os ve vi ah oh eh ay ok tv dé fe",
+    "fr": "de la le et en un du il je au ce ne se ça tu ai ou si sa me où va ma là te as es vu eu ta ci ni pu an or ah oh dû ok ex eh tv né",
+    "it": "di il la in un le si da ma al ha se mi lo ho ci su ad io ti ed ai ne fa me no vi te tu li po va so fu sì sa ce tv ex eh ah né ok là oh dà do è",
+    "pt": "de do em da um no se na os eu as ao me ou já só te há às lá ir tu dá ex vi si tv vê ia ar oi ah tá pé ok aí ai fé oh né má vá cá nó pó dó",
+}
+TWO_LETTERS = {language: set(words.split()) for language, words in TWO_LETTERS.items()}
+
 LEFT_OUT = {"en": re.compile(r"retard")}
 
 
@@ -39,7 +49,7 @@ def words(path, language):
         buckets = msgpack.load(f, raw=False)[1:]  # the first entry is a header
     seen = 0
     for word in (w for bucket in buckets for w in bucket):
-        if len(word) < 3 or not WORD.fullmatch(word):
+        if not WORD.fullmatch(word) or len(word) < 2 or (len(word) == 2 and word not in TWO_LETTERS[language]):
             continue
         if language in LEFT_OUT and LEFT_OUT[language].match(word):
             continue

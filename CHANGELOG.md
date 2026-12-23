@@ -7,6 +7,17 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Swipe typing: slide a finger through the letters of a word and lift it at the
+  end. A line follows the finger and the word shows above the keys as it forms.
+  - Spaces, capitals, accents and apostrophes come by themselves.
+  - Wrong word? Swipe up on the space bar for what else it could be, or tap
+    delete once to remove all of it.
+  - Short swipes still reach the corner symbols: a swipe becomes a word once it
+    goes far enough, turns, or heads where the key has no corner symbol.
+  - Works in every language at once and on every layout, and only on the phone.
+    Learned words and names in the text can be swiped too. Off in passwords.
+  - Settings: on/off, how far a swipe goes before it is a word, the space after
+    the word, deleting it whole, the line, and the word above the keys.
 - Corner symbols can be changed: Settings has a picture of the keyboard where
   you touch a key and choose what goes in each of its corners, on the letters
   and on Ctrl, Fn and Return. A corner can hold a symbol, an emoji, a whole
@@ -98,6 +109,9 @@ All notable changes to this project are documented here. The format follows
   Before, quick triple taps left caps lock on.
 
 ### Changed
+- The word lists grew from 12,000 to 30,000 words per language, now with short
+  words such as "to". Learning and languages have their own settings page.
+- Tapping space after a finished word no longer adds a second space.
 - Words on keys and buttons start with a capital letter (Space, Ctrl, Esc).
 - Moving the cursor with the space bar stops at the start and end of the text.
   Going further used to scroll the page or jump out of the field. Terminals
