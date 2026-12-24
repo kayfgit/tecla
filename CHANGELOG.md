@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
+- Swipe through the letters to write words and whole phrases, in five languages
+  at once.
+- Swipe up on space to finish or fix a word, and hold space for a panel of edit
+  buttons.
+- Every feature has a setting now, down to what is in each key's corners.
+- The first version with a ready-made installer, and a new logo.
+
 ### Added
 - Ready-made installers: each version is published on the releases page, signed,
   so Tecla can be installed and updated without building it.
