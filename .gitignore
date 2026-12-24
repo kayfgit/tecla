@@ -7,6 +7,7 @@ captures/
 *.aab
 *.keystore
 *.jks
+key.txt
 
 # IDE
 .idea/

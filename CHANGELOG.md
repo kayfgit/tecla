@@ -6,7 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
+- Swipe through the letters to write words and whole phrases, in five languages
+  at once.
+- Swipe up on space to finish or fix a word, and hold space for a panel of edit
+  buttons.
+- Every feature has a setting now, down to what is in each key's corners.
+- The first version with a ready-made installer, and a new logo.
+
 ### Added
+- Ready-made installers: each version is published on the releases page, signed,
+  so Tecla can be installed and updated without building it.
 - Swipe typing: slide a finger through the letters of a word and lift it at the
   end. A line follows the finger and the word shows above the keys as it forms.
   - Spaces, capitals, accents and apostrophes come by themselves.
@@ -125,6 +136,8 @@ All notable changes to this project are documented here. The format follows
   Before, quick triple taps left caps lock on.
 
 ### Changed
+- New logo: a plain black key on grey, the look the icon already had with dark
+  themed icons.
 - The word lists grew from 12,000 to 30,000 words per language, now with short
   words such as "to". Learning and languages have their own settings page.
 - Tapping space after a finished word no longer adds a second space.

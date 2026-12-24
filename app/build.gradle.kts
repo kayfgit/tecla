@@ -5,6 +5,9 @@ plugins {
     id("org.jlleitschuh.gradle.ktlint")
 }
 
+// The key that signs releases is never in the repository. Without it, release builds come out unsigned.
+val releaseKeystore = providers.environmentVariable("TECLA_KEYSTORE").orNull
+
 android {
     namespace = "app.tecla.keyboard"
     compileSdk = 37
@@ -13,12 +16,24 @@ android {
         applicationId = "app.tecla.keyboard"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
+    }
+
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = providers.environmentVariable("TECLA_KEYSTORE_PASSWORD").get()
+                keyAlias = "tecla"
+                keyPassword = storePassword
+            }
+        }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
         }
     }
