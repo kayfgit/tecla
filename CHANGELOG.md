@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Settings have a search bar, and the settings button on the keyboard opens them
+  ready to type in it.
+- The icons in the settings are gray, to match the blackout look.
+
+### Added
+- Search in the settings. It shows the settings themselves, so they can be
+  changed right there.
+  - The start of a word is enough: "cap" finds auto-capitalization.
+  - Other words work too, also for what can be picked: "dvorak" finds the
+    keyboard layout, "vibration", "font", "autocorrect" or "€" what belongs to
+    them. A small typing mistake is forgiven.
+  - The settings button on the keyboard starts a new search each time.
+    "Search when opening settings", under Fn key, turns that off.
+
+### Changed
+- The settings icons are white on dark gray instead of a color for each page.
+
 ## [0.3.0] - 2026-12-24
 
 - Swipe through the letters to write words and whole phrases, in five languages

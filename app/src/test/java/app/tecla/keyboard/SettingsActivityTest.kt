@@ -1,7 +1,9 @@
 package app.tecla.keyboard
 
+import android.content.Intent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.preference.Preference
@@ -25,7 +27,8 @@ import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 class SettingsActivityTest {
-    private val activity = Robolectric.buildActivity(SettingsActivity::class.java).setup().get()
+    private val controller = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+    private val activity = controller.get()
 
     private val page: PreferenceFragmentCompat
         get() {
@@ -39,7 +42,7 @@ class SettingsActivityTest {
     @Test
     fun `every setting can be reached from the first page`() {
         val shown = mutableListOf<String>()
-        for (section in SettingsSpec.sections.filter { it.items.first() !is CornerSetting }) {
+        for (section in SettingsSpec.sections.filter { !it.isCorners }) {
             page.preferenceScreen.findPreference<Preference>(section.title)!!.performClick()
             shown += items(page.preferenceScreen).mapNotNull { it.key }
             activity.onBackPressedDispatcher.onBackPressed()
@@ -75,5 +78,79 @@ class SettingsActivityTest {
         page
         activity.onBackPressedDispatcher.onBackPressed()
         assertTrue(items(page.preferenceScreen).any { it.key == SettingsSpec.sections.last().title })
+    }
+
+    private fun type(text: String) = activity.findViewById<EditText>(R.id.settings_search).setText(text)
+
+    private fun titles() = items(page.preferenceScreen).map { it.title.toString() }
+
+    private fun openFromKeyboard() = Robolectric.buildActivity(
+        SettingsActivity::class.java,
+        Intent().putExtra(SettingsActivity.SEARCH, true)
+    ).setup()
+
+    @Test
+    fun `searching shows the settings themselves, ready to change`() {
+        type("cap")
+        assertEquals(listOf("Auto-capitalization", "Tapping shift after auto-capitalization"), titles())
+        page.preferenceScreen.findPreference<Preference>("auto_caps")!!.performClick()
+        assertFalse(PreferenceManager.getDefaultSharedPreferences(activity).getBoolean("auto_caps", true))
+
+        type("dvorak")
+        assertEquals("letter_layout", items(page.preferenceScreen).single().key)
+
+        type("xyzzy")
+        assertEquals(listOf(activity.getString(R.string.settings_nothing_found)), titles())
+    }
+
+    @Test
+    fun `back empties the search and then leaves`() {
+        type("dvorak")
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertFalse(activity.isFinishing)
+        assertTrue(items(page.preferenceScreen).any { it.key == SettingsSpec.sections.last().title })
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertTrue(activity.isFinishing)
+    }
+
+    @Test
+    fun `a page opened from the search goes back to what was found`() {
+        type("€")
+        page.preferenceScreen.findPreference<Preference>("Corner symbols")!!.performClick()
+        activity.supportFragmentManager.executePendingTransactions()
+        assertEquals(View.GONE, activity.findViewById<View>(R.id.settings_search_bar).visibility)
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertEquals(listOf("Corner symbols"), titles())
+        assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.settings_search_bar).visibility)
+    }
+
+    @Test
+    fun `only the settings button of the keyboard selects the search bar`() {
+        assertFalse(activity.findViewById<View>(R.id.settings_search).isFocused)
+        assertTrue(openFromKeyboard().get().findViewById<View>(R.id.settings_search).isFocused)
+    }
+
+    @Test
+    fun `the settings button starts a new search in settings that were left open`() {
+        page.preferenceScreen.findPreference<Preference>("Typing")!!.performClick()
+        activity.supportFragmentManager.executePendingTransactions()
+        controller.pause().stop()
+        controller.newIntent(Intent().putExtra(SettingsActivity.SEARCH, true))
+        controller.restart().start().resume()
+        assertTrue(items(page.preferenceScreen).any { it.key == "Typing" })
+        val field = activity.findViewById<EditText>(R.id.settings_search)
+        assertTrue(field.isShown && field.isFocused)
+        assertEquals("", field.text.toString())
+    }
+
+    @Test
+    fun `the search survives turning the phone`() {
+        type("dvorak")
+        controller.recreate()
+        val turned = controller.get()
+        turned.supportFragmentManager.executePendingTransactions()
+        val page = turned.supportFragmentManager.findFragmentById(R.id.settings_container) as PreferenceFragmentCompat
+        assertEquals("dvorak", turned.findViewById<EditText>(R.id.settings_search).text.toString())
+        assertEquals("letter_layout", items(page.preferenceScreen).single().key)
     }
 }

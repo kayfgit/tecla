@@ -9,19 +9,18 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.view.Gravity
 import android.view.View
-import androidx.annotation.ColorInt
 import androidx.annotation.DrawableRes
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.children
 import androidx.recyclerview.widget.RecyclerView
 import app.tecla.keyboard.R
 
-/** A white icon on a rounded square of [color]. */
-fun iconTile(context: Context, @DrawableRes icon: Int, @ColorInt color: Int, sizeDp: Float = 34f): Drawable {
+/** A white icon on a rounded square, in the grays of the blackout screens. */
+fun iconTile(context: Context, @DrawableRes icon: Int, sizeDp: Float = 34f): Drawable {
     val size = (sizeDp * context.resources.displayMetrics.density).toInt()
     val tile = GradientDrawable().apply {
         cornerRadius = size * 0.26f
-        setColor(color)
+        setColor(context.getColor(R.color.icon_tile))
         setSize(size, size)
     }
     val inner = size * 2 / 3

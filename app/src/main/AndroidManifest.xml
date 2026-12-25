@@ -24,7 +24,8 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="@string/settings_title"
-            android:theme="@style/Theme.Tecla.Settings" />
+            android:theme="@style/Theme.Tecla.Settings"
+            android:windowSoftInputMode="adjustResize" />
 
         <service
             android:name=".TeclaImeService"

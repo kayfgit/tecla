@@ -1,6 +1,5 @@
 package app.tecla.keyboard.settings
 
-import androidx.annotation.ColorInt
 import androidx.annotation.DrawableRes
 import app.tecla.keyboard.R
 import app.tecla.keyboard.logic.CursorSpeed
@@ -26,14 +25,25 @@ class MapSource(private val values: Map<String, *>) : SettingsSource {
     override fun string(key: String) = values[key] as? String
 }
 
-/** One setting on the settings screen. [key] is its SharedPreferences key. */
-sealed interface Setting {
-    val key: String
+/** A row on the settings screen. [keywords] are other words people may search for it with. */
+sealed interface Row {
     val title: String
     val summary: String
+    val keywords: String
 }
 
-data class Toggle(override val key: String, override val title: String, override val summary: String, val default: Boolean) : Setting {
+/** One setting on the settings screen. [key] is its SharedPreferences key. */
+sealed interface Setting : Row {
+    val key: String
+}
+
+data class Toggle(
+    override val key: String,
+    override val title: String,
+    override val summary: String,
+    val default: Boolean,
+    override val keywords: String = ""
+) : Setting {
     fun read(source: SettingsSource): Boolean = source.bool(key) ?: default
 }
 
@@ -46,7 +56,8 @@ data class Slider(
     val min: Int,
     val max: Int,
     val unit: String,
-    val step: Int = 1
+    val step: Int = 1,
+    override val keywords: String = ""
 ) : Setting {
     fun read(source: SettingsSource): Int = (source.int(key) ?: default).coerceIn(min, max)
 }
@@ -59,7 +70,8 @@ data class Choice(
     override val title: String,
     override val summary: String,
     val default: String,
-    val options: List<Option>
+    val options: List<Option>,
+    override val keywords: String = ""
 ) : Setting {
     fun read(source: SettingsSource): String = source.string(key)?.takeIf { v -> options.any { it.value == v } } ?: default
 }
@@ -69,19 +81,54 @@ data class CornerSetting(val spot: String, val corner: Corner, val default: KeyA
     override val key = "corner_${spot}_${corner.name.lowercase()}"
     override val title = "${corner.title} of $spot"
     override val summary = "What swiping to this corner does"
+    override val keywords = ""
 
     fun read(source: SettingsSource): KeyAction? =
         source.string(key)?.takeIf { CornerCodec.isValid(it) }.let { if (it == null) default else CornerCodec.decode(it) }
 }
 
-/** A page of settings, with the icon and color it has in the list of pages. */
+/** A page of settings, with the icon it has in the list of pages. */
 data class Section(
-    val title: String,
-    val summary: String,
+    override val title: String,
+    override val summary: String,
     @param:DrawableRes val icon: Int,
-    @param:ColorInt val color: Int,
-    val items: List<Setting>
-)
+    val items: List<Setting>,
+    override val keywords: String = ""
+) : Row {
+    /** Corners are changed on a picture of the keyboard instead of in a list. */
+    val isCorners get() = items.first() is CornerSetting
+}
+
+/** The buttons at the end of the list of pages. */
+enum class ResetAction(
+    override val title: String,
+    override val summary: String,
+    @param:DrawableRes val icon: Int,
+    override val keywords: String
+) : Row {
+    CLEAR_RECENT_EMOJI(
+        "Clear recent emoji",
+        "Forget the emoji you used recently",
+        R.drawable.ic_settings_recent,
+        "delete remove history smileys privacy"
+    ),
+    FORGET_WORDS(
+        "Forget learned words",
+        "Delete every word the keyboard learned from your typing, and how you swipe",
+        R.drawable.ic_settings_forget,
+        "clear remove erase history dictionary privacy data"
+    ),
+    RESET_ALL(
+        "Reset all settings",
+        "Put every setting back to its default",
+        R.drawable.ic_settings_reset,
+        "restore defaults original factory"
+    );
+
+    companion object {
+        const val HEADING = "Reset"
+    }
+}
 
 /**
  * Every setting, with its default, limits and the text shown on the settings screen. The defaults
@@ -99,9 +146,20 @@ object SettingsSpec {
             Option("dark", "Dark"),
             Option("light", "Light"),
             Option("system", "Follow system (light or blackout)")
-        )
+        ),
+        keywords = "color colour night mode black white background skin appearance amoled"
     )
-    val KEY_HEIGHT = Slider("key_height", "Key height", "Height of each row of keys, in dp", 54, 36, 80, "dp")
+    val KEY_HEIGHT =
+        Slider(
+            "key_height",
+            "Key height",
+            "Height of each row of keys, in dp",
+            54,
+            36,
+            80,
+            "dp",
+            keywords = "size big bigger small smaller tall taller keyboard rows"
+        )
     val KEY_HEIGHT_LANDSCAPE = Slider(
         "key_height_landscape",
         "Key height in landscape",
@@ -109,16 +167,57 @@ object SettingsSpec {
         54,
         28,
         80,
-        "dp"
+        "dp",
+        keywords = "size big bigger small smaller horizontal rotate sideways"
     )
-    val LABEL_SIZE = Slider("label_size", "Key text size", "Size of the letters and symbols on the keys, in %", 100, 70, 150, "%", step = 5)
-    val KEY_PREVIEW = Toggle("key_preview", "Key preview", "Show a magnified key above your finger while you press it", true)
+    val LABEL_SIZE =
+        Slider(
+            "label_size",
+            "Key text size",
+            "Size of the letters and symbols on the keys, in %",
+            100,
+            70,
+            150,
+            "%",
+            step = 5,
+            keywords = "font letters big bigger small smaller"
+        )
+    val KEY_PREVIEW =
+        Toggle(
+            "key_preview",
+            "Key preview",
+            "Show a magnified key above your finger while you press it",
+            true,
+            keywords = "popup pop-up balloon bubble magnify zoom"
+        )
     val CORNER_HINTS =
-        Toggle("corner_hints", "Corner symbols on letters", "Show the numbers, symbols and accents in the letters' corners", true)
+        Toggle(
+            "corner_hints",
+            "Corner symbols on letters",
+            "Show the numbers, symbols and accents in the letters' corners",
+            true,
+            keywords = "hints labels numbers accents hide show"
+        )
     val HINT_STRENGTH =
-        Slider("hint_strength", "Corner symbol strength", "How strongly the symbols in the corners stand out", 100, 40, 200, "%", step = 10)
+        Slider(
+            "hint_strength",
+            "Corner symbol strength",
+            "How strongly the symbols in the corners stand out",
+            100,
+            40,
+            200,
+            "%",
+            step = 10,
+            keywords = "hints opacity brightness contrast visible faint"
+        )
     val ENTER_LABELS =
-        Toggle("enter_labels", "Words on the return key", "Show Go, Search, Send, Done, Next or Previous instead of the arrow", true)
+        Toggle(
+            "enter_labels",
+            "Words on the return key",
+            "Show Go, Search, Send, Done, Next or Previous instead of the arrow",
+            true,
+            keywords = "enter go search send done arrow"
+        )
 
     // ------------------------------------------------------------ layout
     val LETTER_LAYOUT = Choice(
@@ -126,7 +225,8 @@ object SettingsSpec {
         "Keyboard layout",
         "Where the letters are; numbers, symbols and accents stay in the same spots",
         default = LetterLayout.QWERTY.name,
-        options = LetterLayout.entries.map { Option(it.name, it.label) }
+        options = LetterLayout.entries.map { Option(it.name, it.label) },
+        keywords = "letters arrangement language german french change switch"
     )
 
     // ------------------------------------------------------------ typing
@@ -135,9 +235,17 @@ object SettingsSpec {
             "haptics",
             "Vibrate on key press",
             "Haptic feedback when you touch a key (also needs touch feedback on in Android settings)",
-            true
+            true,
+            keywords = "vibration haptic feedback buzz tap touch"
         )
-    val AUTO_CAPS = Toggle("auto_caps", "Auto-capitalization", "Turn on shift at the start of a sentence", true)
+    val AUTO_CAPS =
+        Toggle(
+            "auto_caps",
+            "Auto-capitalization",
+            "Turn on shift at the start of a sentence",
+            true,
+            keywords = "autocaps caps capitals uppercase big letters automatic sentence"
+        )
     val SHIFT_AFTER_AUTO_CAPS = Choice(
         "shift_after_auto_caps",
         "Tapping shift after auto-capitalization",
@@ -146,14 +254,23 @@ object SettingsSpec {
         options = listOf(
             Option("caps_lock", "Turns on caps lock"),
             Option("off", "Turns shift off (like the iPhone)")
-        )
+        ),
+        keywords = "caps capitals uppercase big letters"
     )
-    val NUMBERS_PAGE = Toggle("numbers_page", "Number pad in number fields", "Open the numbers page in number, phone and date fields", true)
+    val NUMBERS_PAGE =
+        Toggle(
+            "numbers_page",
+            "Number pad in number fields",
+            "Open the numbers page in number, phone and date fields",
+            true,
+            keywords = "numpad numeric digits phone pin dial"
+        )
     val CORNER_SWIPES = Toggle(
         "corner_swipes",
         "Corner swipes on letters",
         "Swipe from a letter toward a corner for its number, symbol or accent (the Fn key's corners always work)",
-        true
+        true,
+        keywords = "flick gestures numbers symbols accents"
     )
     val CORNER_SWIPE_DISTANCE = Slider(
         "corner_swipe_distance",
@@ -162,23 +279,58 @@ object SettingsSpec {
         16,
         6,
         40,
-        "dp"
+        "dp",
+        keywords = "flick gestures sensitivity length"
     )
 
     val NAVIGATION_CORNERS = Toggle(
         "navigation_corners",
         "Corner swipes on Ctrl and Return",
         "Swipe Ctrl to its top corners for Home and End, and Return to its left corners for Page Up and Page Down",
-        true
+        true,
+        keywords = "control enter home end page up down"
     )
 
     // ------------------------------------------------------------ hold to repeat
-    val KEY_REPEAT = Toggle("key_repeat", "Hold keys to repeat", "Holding a letter, number, symbol, accent or arrow keeps typing it", true)
+    val KEY_REPEAT =
+        Toggle(
+            "key_repeat",
+            "Hold keys to repeat",
+            "Holding a letter, number, symbol, accent or arrow keeps typing it",
+            true,
+            keywords = "long press repeating letters arrows"
+        )
     val KEY_REPEAT_DELAY =
-        Slider("key_repeat_delay", "Key repeat delay", "How long to hold a key before it repeats, in ms", 400, 150, 1000, "ms", step = 10)
+        Slider(
+            "key_repeat_delay",
+            "Key repeat delay",
+            "How long to hold a key before it repeats, in ms",
+            400,
+            150,
+            1000,
+            "ms",
+            step = 10,
+            keywords = "long press hold time"
+        )
     val KEY_REPEAT_RATE =
-        Slider("key_repeat_rate", "Key repeat speed", "Characters per second while a key repeats", 30, 5, 60, "per second")
-    val DELETE_REPEAT = Toggle("delete_repeat", "Hold delete to repeat", "Holding delete keeps deleting letters", true)
+        Slider(
+            "key_repeat_rate",
+            "Key repeat speed",
+            "Characters per second while a key repeats",
+            30,
+            5,
+            60,
+            "per second",
+            keywords = "hold rate fast slow"
+        )
+    val DELETE_REPEAT =
+        Toggle(
+            "delete_repeat",
+            "Hold delete to repeat",
+            "Holding delete keeps deleting letters",
+            true,
+            keywords = "backspace erase long press"
+        )
     val DELETE_REPEAT_DELAY = Slider(
         "delete_repeat_delay",
         "Delete repeat delay",
@@ -187,21 +339,50 @@ object SettingsSpec {
         150,
         1000,
         "ms",
-        step = 10
+        step = 10,
+        keywords = "backspace erase long press hold time"
     )
     val DELETE_REPEAT_RATE =
-        Slider("delete_repeat_rate", "Delete speed", "Letters per second when delete starts repeating", 30, 5, 60, "per second")
+        Slider(
+            "delete_repeat_rate",
+            "Delete speed",
+            "Letters per second when delete starts repeating",
+            30,
+            5,
+            60,
+            "per second",
+            keywords = "backspace erase hold rate fast slow"
+        )
     val DELETE_FAST_RATE =
-        Slider("delete_fast_rate", "Delete top speed", "Letters per second after delete speeds up", 75, 5, 120, "per second")
+        Slider(
+            "delete_fast_rate",
+            "Delete top speed",
+            "Letters per second after delete speeds up",
+            75,
+            5,
+            120,
+            "per second",
+            keywords = "backspace erase hold rate fast faster"
+        )
     val DELETE_FAST_AFTER =
-        Slider("delete_fast_after", "Speed up after", "Letters deleted at the starting speed before speeding up", 12, 0, 60, "letters")
+        Slider(
+            "delete_fast_after",
+            "Speed up after",
+            "Letters deleted at the starting speed before speeding up",
+            12,
+            0,
+            60,
+            "letters",
+            keywords = "delete backspace erase hold faster accelerate"
+        )
 
     // ------------------------------------------------------------ delete swipes
     val DELETE_SWIPES = Toggle(
         "delete_swipes",
         "Delete swipes",
         "Swipe delete to its top corners for words, bottom-left for the line, bottom-right for a letter forwards",
-        true
+        true,
+        keywords = "backspace erase gestures word line"
     )
     val DELETE_SWIPE_DISTANCE =
         Slider(
@@ -211,9 +392,17 @@ object SettingsSpec {
             18,
             8,
             48,
-            "dp"
+            "dp",
+            keywords = "backspace gestures sensitivity length"
         )
-    val DELETE_SWIPE_REPEAT = Toggle("delete_swipe_repeat", "Hold a delete swipe to repeat", "Keep the finger out to keep deleting", true)
+    val DELETE_SWIPE_REPEAT =
+        Toggle(
+            "delete_swipe_repeat",
+            "Hold a delete swipe to repeat",
+            "Keep the finger out to keep deleting",
+            true,
+            keywords = "backspace erase gestures"
+        )
     val WORD_REPEAT_INTERVAL =
         Slider(
             "word_repeat_interval",
@@ -223,11 +412,19 @@ object SettingsSpec {
             80,
             800,
             "ms",
-            step = 10
+            step = 10,
+            keywords = "delete backspace erase hold speed fast slow"
         )
 
     // ------------------------------------------------------------ space bar
-    val TRACKPAD = Toggle("trackpad", "Space-bar cursor", "Slide or long-press space to move the cursor", true)
+    val TRACKPAD =
+        Toggle(
+            "trackpad",
+            "Space-bar cursor",
+            "Slide or long-press space to move the cursor",
+            true,
+            keywords = "spacebar trackpad touchpad arrows move caret"
+        )
     val TRACKPAD_LONG_PRESS =
         Slider(
             "trackpad_long_press",
@@ -237,7 +434,8 @@ object SettingsSpec {
             150,
             1000,
             "ms",
-            step = 10
+            step = 10,
+            keywords = "spacebar trackpad hold delay cursor"
         )
     val TRACKPAD_SLIDE_DISTANCE =
         Slider(
@@ -247,7 +445,8 @@ object SettingsSpec {
             12,
             4,
             40,
-            "dp"
+            "dp",
+            keywords = "spacebar trackpad sensitivity cursor"
         )
     val CURSOR_STEP_X = Slider(
         "cursor_step_x",
@@ -256,7 +455,8 @@ object SettingsSpec {
         CursorSpeed.STEP_X_DP.toInt(),
         4,
         40,
-        "dp"
+        "dp",
+        keywords = "trackpad sensitivity fast slow horizontal"
     )
     val CURSOR_STEP_Y = Slider(
         "cursor_step_y",
@@ -265,20 +465,23 @@ object SettingsSpec {
         CursorSpeed.STEP_Y_DP.toInt(),
         10,
         80,
-        "dp"
+        "dp",
+        keywords = "trackpad sensitivity fast slow vertical"
     )
     val CURSOR_STAYS = Toggle(
         "cursor_stays",
         "Stay in the text field",
         "Stop at the start and end of the text, instead of scrolling the page or jumping to another field",
-        true
+        true,
+        keywords = "cursor trackpad scroll jump"
     )
     val TWO_FINGER_SELECT =
         Toggle(
             "two_finger_select",
             "Second finger selects",
             "While moving the cursor, tap a second finger to start or stop selecting",
-            true
+            true,
+            keywords = "two fingers selection highlight text"
         )
 
     // ------------------------------------------------------------ swipe typing
@@ -286,7 +489,8 @@ object SettingsSpec {
         "glide",
         "Swipe to write words",
         "Slide a finger through the letters of a word and lift it at the end. Short swipes still reach the corner symbols",
-        true
+        true,
+        keywords = "glide swype gesture slide flow swiping"
     )
     val GLIDE_DISTANCE = Slider(
         "glide_distance",
@@ -295,7 +499,8 @@ object SettingsSpec {
         60,
         30,
         120,
-        "dp"
+        "dp",
+        keywords = "glide sensitivity length"
     )
     val GLIDE_FLICK = Slider(
         "glide_flick",
@@ -306,13 +511,15 @@ object SettingsSpec {
         0,
         400,
         "ms",
-        step = 25
+        step = 25,
+        keywords = "glide flick symbols fast speed"
     )
     val GLIDE_PHRASES = Toggle(
         "glide_phrases",
         "Several words in one swipe",
         "Slide over the space bar to start the next word, or over delete to take the last one back, without lifting the finger",
-        true
+        true,
+        keywords = "glide phrase sentence"
     )
     val GLIDE_REST = Slider(
         "glide_rest",
@@ -323,50 +530,80 @@ object SettingsSpec {
         0,
         800,
         "ms",
-        step = 25
+        step = 25,
+        keywords = "glide phrase pause stop wait delay"
     )
     val GLIDE_LEARN = Toggle(
         "glide_learn",
         "Learn how you swipe",
         "Where your finger lands, the languages you write and the words you correct. Kept only on this phone",
-        true
+        true,
+        keywords = "glide personal habits privacy"
     )
     val GLIDE_SPACE = Toggle(
         "glide_space",
         "Space after a swiped word",
         "Add a space after the word; typing punctuation next removes it again",
-        true
+        true,
+        keywords = "glide automatic spacing"
     )
-    val GLIDE_TRAIL = Toggle("glide_trail", "Show the line", "Draw the line of the finger over the keys", true)
-    val GLIDE_TRAIL_WIDTH = Slider("glide_trail_width", "Thickness of the line", "In dp", 9, 2, 20, "dp")
-    val GLIDE_PREVIEW = Toggle("glide_preview", "Show the word while swiping", "Above the keys, before you lift the finger", true)
+    val GLIDE_TRAIL =
+        Toggle("glide_trail", "Show the line", "Draw the line of the finger over the keys", true, keywords = "glide trail path trace draw")
+    val GLIDE_TRAIL_WIDTH =
+        Slider("glide_trail_width", "Thickness of the line", "In dp", 9, 2, 20, "dp", keywords = "glide trail thick thin width size")
+    val GLIDE_PREVIEW =
+        Toggle("glide_preview", "Show the word while swiping", "Above the keys, before you lift the finger", true, keywords = "glide popup")
 
     // ------------------------------------------------------------ finishing words
     val PULL = Toggle(
         "pull",
         "Pull up on space to finish the word",
         "Type a few letters, then swipe up on the space bar; slide sideways to choose. After a swiped word, shows what else it could be",
-        true
+        true,
+        keywords = "autocomplete complete suggestions predictions autocorrect correction spelling spell accents fix"
     )
-    val PULL_DISTANCE = Slider("pull_distance", "Pull distance", "How far to swipe up on space, in dp", 20, 10, 60, "dp")
-    val PULL_CHOICES = Slider("pull_choices", "Words to choose from", "How many words to show while pulling", 5, 1, 5, "words")
+    val PULL_DISTANCE =
+        Slider(
+            "pull_distance",
+            "Pull distance",
+            "How far to swipe up on space, in dp",
+            20,
+            10,
+            60,
+            "dp",
+            keywords = "autocomplete suggestions sensitivity length"
+        )
+    val PULL_CHOICES =
+        Slider(
+            "pull_choices",
+            "Words to choose from",
+            "How many words to show while pulling",
+            5,
+            1,
+            5,
+            "words",
+            keywords = "autocomplete suggestions predictions number count"
+        )
     val PULL_SPACE = Toggle(
         "pull_space",
         "Space after a finished word",
         "Add a space after the word; typing punctuation next removes it again",
-        true
+        true,
+        keywords = "autocomplete automatic spacing"
     )
     val LEARN_WORDS = Toggle(
         "learn_words",
         "Learn my words",
         "Remember the words you type, only on this phone. Never in passwords or private fields, and never anything with digits",
-        true
+        true,
+        keywords = "personal dictionary suggestions history privacy remember"
     )
 
     /** The languages with starter words, by code. Mixing them is fine: the ones being written come first. */
     val WORD_LANGUAGES: Map<String, Toggle> =
         listOf("en" to "English", "es" to "Spanish", "fr" to "French", "it" to "Italian", "pt" to "Portuguese").associate { (code, name) ->
-            code to Toggle("words_$code", "$name words", "Offer common $name words. The languages you write in come first", true)
+            val summary = "Offer common $name words. The languages you write in come first"
+            code to Toggle("words_$code", "$name words", summary, true, keywords = "language suggestions $code")
         }
 
     // ------------------------------------------------------------ edit panel
@@ -375,7 +612,8 @@ object SettingsSpec {
         "Edit panel while moving the cursor",
         "While you hold space, the keys turn into buttons to copy, paste, undo and more. " +
             "Off: a second finger starts or stops selecting",
-        true
+        true,
+        keywords = "clipboard toolbar cut select redo buttons"
     )
     val CLIP_COUNT = Slider(
         "clip_count",
@@ -384,7 +622,8 @@ object SettingsSpec {
         4,
         0,
         6,
-        "copies"
+        "copies",
+        keywords = "clipboard history paste"
     )
 
     /** What each button on the edit panel does. */
@@ -399,16 +638,62 @@ object SettingsSpec {
     }
 
     // ------------------------------------------------------------ shortcuts
-    val CTRL_HOLD = Toggle("ctrl_hold", "Hold Ctrl for shortcuts", "Hold Ctrl while pressing keys, as well as tapping it first", true)
+    val CTRL_HOLD =
+        Toggle(
+            "ctrl_hold",
+            "Hold Ctrl for shortcuts",
+            "Hold Ctrl while pressing keys, as well as tapping it first",
+            true,
+            keywords = "control combination hotkey"
+        )
     val SHORTCUT_SHIFT =
-        Toggle("shortcut_shift", "Shift in shortcuts", "Use Shift with Ctrl, Alt, Tab, Home, End and the arrows (Ctrl+Shift+V)", true)
+        Toggle(
+            "shortcut_shift",
+            "Shift in shortcuts",
+            "Use Shift with Ctrl, Alt, Tab, Home, End and the arrows (Ctrl+Shift+V)",
+            true,
+            keywords = "control combination hotkey"
+        )
 
     // ------------------------------------------------------------ fn and emoji
-    val FN_LONG_PRESS = Toggle("fn_long_press", "Hold Fn to pick a keyboard", "Long-press Fn to open the keyboard picker", true)
+    val FN_LONG_PRESS =
+        Toggle(
+            "fn_long_press",
+            "Hold Fn to pick a keyboard",
+            "Long-press Fn to open the keyboard picker",
+            true,
+            keywords = "function switch change input method long press"
+        )
     val FN_LONG_PRESS_TIME =
-        Slider("fn_long_press_time", "Fn long-press time", "How long to hold Fn, in ms", 450, 200, 1500, "ms", step = 10)
+        Slider(
+            "fn_long_press_time",
+            "Fn long-press time",
+            "How long to hold Fn, in ms",
+            450,
+            200,
+            1500,
+            "ms",
+            step = 10,
+            keywords = "function hold delay"
+        )
+    val SETTINGS_SEARCH = Toggle(
+        "settings_search",
+        "Search when opening settings",
+        "The settings button on the keyboard opens the settings with the search bar ready to type in",
+        true,
+        keywords = "find bar button gear focus"
+    )
     val EMOJI_RECENTS =
-        Slider("emoji_recents", "Recent emoji kept", "How many recent emoji to remember (0 turns recents off)", 40, 0, 100, "emoji")
+        Slider(
+            "emoji_recents",
+            "Recent emoji kept",
+            "How many recent emoji to remember (0 turns recents off)",
+            40,
+            0,
+            100,
+            "emoji",
+            keywords = "smileys emoticons history number count"
+        )
 
     val CORNERS: List<CornerSetting> = Layouts.defaultCorners.flatMap { (spot, corners) ->
         Corner.entries.map { CornerSetting(spot, it, corners[it]) }
@@ -421,31 +706,33 @@ object SettingsSpec {
                 "Look",
                 "Theme, key size, corner symbols",
                 R.drawable.ic_settings_look,
-                0xFFAF52DE.toInt(),
                 listOf(THEME, KEY_HEIGHT, KEY_HEIGHT_LANDSCAPE, LABEL_SIZE, KEY_PREVIEW, CORNER_HINTS, HINT_STRENGTH, ENTER_LABELS)
             ),
             Section(
                 "Layout",
                 "QWERTY, QWERTZ, AZERTY, Dvorak, Colemak…",
                 R.drawable.ic_settings_layout,
-                0xFF007AFF.toInt(),
                 listOf(LETTER_LAYOUT)
             ),
-            Section("Corner symbols", "Choose what is in every key's corners", R.drawable.ic_settings_corners, 0xFF5856D6.toInt(), CORNERS)
+            Section(
+                "Corner symbols",
+                "Choose what is in every key's corners",
+                R.drawable.ic_settings_corners,
+                CORNERS,
+                keywords = "change customize custom remap assign phrase text symbols numbers accents"
+            )
         ),
         listOf(
             Section(
                 "Typing",
                 "Vibration, capitals, corner swipes",
                 R.drawable.ic_settings_typing,
-                0xFF2FA84F.toInt(),
                 listOf(HAPTICS, AUTO_CAPS, SHIFT_AFTER_AUTO_CAPS, NUMBERS_PAGE, CORNER_SWIPES, CORNER_SWIPE_DISTANCE, NAVIGATION_CORNERS)
             ),
             Section(
                 "Swipe typing",
                 "Slide through the letters to write a word",
                 R.drawable.ic_settings_glide,
-                0xFF007AFF.toInt(),
                 listOf(
                     GLIDE,
                     GLIDE_PHRASES,
@@ -463,7 +750,6 @@ object SettingsSpec {
                 "Hold to repeat",
                 "Delays and speeds for keys and delete",
                 R.drawable.ic_settings_repeat,
-                0xFFF08A00.toInt(),
                 listOf(
                     KEY_REPEAT,
                     KEY_REPEAT_DELAY,
@@ -479,7 +765,6 @@ object SettingsSpec {
                 "Delete swipes",
                 "Words, lines and letters forward",
                 R.drawable.ic_edit_delete,
-                0xFFFF3B30.toInt(),
                 listOf(DELETE_SWIPES, DELETE_SWIPE_DISTANCE, DELETE_SWIPE_REPEAT, WORD_REPEAT_INTERVAL)
             )
         ),
@@ -488,7 +773,6 @@ object SettingsSpec {
                 "Space bar",
                 "Moving the cursor",
                 R.drawable.ic_settings_space,
-                0xFF0E9FB5.toInt(),
                 listOf(
                     TRACKPAD,
                     TRACKPAD_LONG_PRESS,
@@ -503,21 +787,18 @@ object SettingsSpec {
                 "Finish words",
                 "Swipe up on space to complete, accent or fix a word",
                 R.drawable.ic_settings_words,
-                0xFFFF2D55.toInt(),
                 listOf(PULL, PULL_DISTANCE, PULL_CHOICES, PULL_SPACE)
             ),
             Section(
                 "Dictionary",
                 "Languages and learned words",
                 R.drawable.ic_settings_dictionary,
-                0xFF34806B.toInt(),
                 listOf(LEARN_WORDS) + WORD_LANGUAGES.values
             ),
             Section(
                 "Edit panel",
                 "Hold space to copy, paste, undo, move lines…",
                 R.drawable.ic_settings_panel,
-                0xFF007AFF.toInt(),
                 listOf(EDIT_KEYS, CLIP_COUNT) + EDIT_COMMANDS.values
             )
         ),
@@ -526,17 +807,15 @@ object SettingsSpec {
                 "Shortcuts",
                 "Ctrl and shift",
                 R.drawable.ic_settings_shortcuts,
-                0xFFF08A00.toInt(),
                 listOf(CTRL_HOLD, SHORTCUT_SHIFT)
             ),
             Section(
                 "Fn key",
-                "Holding it for the keyboard picker",
+                "Keyboard picker and settings button",
                 R.drawable.ic_settings_fn,
-                0xFF6C6C70.toInt(),
-                listOf(FN_LONG_PRESS, FN_LONG_PRESS_TIME)
+                listOf(FN_LONG_PRESS, FN_LONG_PRESS_TIME, SETTINGS_SEARCH)
             ),
-            Section("Emoji", "Recent emoji", R.drawable.ic_settings_emoji, 0xFFD99A00.toInt(), listOf(EMOJI_RECENTS))
+            Section("Emoji", "Recent emoji", R.drawable.ic_settings_emoji, listOf(EMOJI_RECENTS))
         )
     )
 

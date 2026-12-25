@@ -60,6 +60,7 @@ size, timing and swipe distances too.
 - **Delete swipes:** a word back or forward, a letter forward, or back to the start of the line.
 - **Computer keys:** Ctrl, Alt, Esc, Tab, arrows and F1–F12, for terminals and remote desktops.
 - **Emoji** with your recent ones first.
+- **Search in the settings:** type "cap", "dvorak" or "vibration" and change what shows up right there.
 - **Starter words** for English, Spanish, French, Italian and Portuguese.
 
 ## Install

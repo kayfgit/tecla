@@ -5,6 +5,7 @@
     <color name="selection">#800A84FF</color>
     <color name="field_background">#FF1C1C1E</color>
     <color name="field_border">#FF3A3A3C</color>
+    <color name="icon_tile">#FF2C2C2E</color>
     <color name="text_primary">#FFFFFFFF</color>
     <color name="text_secondary">#FF8E8E93</color>
 </resources>

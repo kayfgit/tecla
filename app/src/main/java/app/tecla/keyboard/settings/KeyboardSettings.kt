@@ -69,6 +69,7 @@ data class KeyboardSettings(
     val shortcutShift: Boolean,
     val fnLongPress: Boolean,
     val fnLongPressMs: Long,
+    val settingsSearch: Boolean,
     val emojiRecentsMax: Int
 ) {
     companion object {
@@ -137,6 +138,7 @@ data class KeyboardSettings(
                 shortcutShift = SHORTCUT_SHIFT.read(source),
                 fnLongPress = FN_LONG_PRESS.read(source),
                 fnLongPressMs = FN_LONG_PRESS_TIME.read(source).toLong(),
+                settingsSearch = SETTINGS_SEARCH.read(source),
                 emojiRecentsMax = EMOJI_RECENTS.read(source)
             )
         }

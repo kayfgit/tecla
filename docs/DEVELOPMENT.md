@@ -11,7 +11,7 @@ Use `./gradlew ktlintFormat` to auto-format.
 ## Code layout
 
 - `model/` – key layouts and touch geometry (pure Kotlin, unit-tested).
-- `settings/` – every setting with its default and limits (`SettingsSpec`), read into `KeyboardSettings` (pure Kotlin, unit-tested). The settings screen is built from this list.
+- `settings/` – every setting with its default and limits (`SettingsSpec`), read into `KeyboardSettings` (pure Kotlin, unit-tested). The settings screen is built from this list. `SettingsSearch` finds settings by their text, their options and their `keywords`, so give a new setting the other words people may call it.
 - `logic/` – shift, accents, text-deletion rules, emoji data and gesture trackers (pure Kotlin, unit-tested).
 - `ui/KeyboardView.kt` – drawing and touch handling; `ui/EmojiPane.kt` – the emoji picker.
 - `WordBook.kt` – loads and saves the words that can be finished.

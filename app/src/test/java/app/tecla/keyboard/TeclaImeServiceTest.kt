@@ -14,10 +14,13 @@ import app.tecla.keyboard.model.KeyboardPage
 import app.tecla.keyboard.model.SpecialKey
 import app.tecla.keyboard.settings.SettingsSpec
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.util.ReflectionHelpers
 
 /** What the keyboard sends to the app for each key. */
@@ -155,5 +158,17 @@ class TeclaImeServiceTest {
         open(InputType.TYPE_CLASS_TEXT)
         service.onEditCommand(EditCommand.UNDO, false)
         assertEquals(listOf("Ctrl+${KeyEvent.KEYCODE_Z}"), sent)
+    }
+
+    @Test
+    fun `the settings button opens the settings ready to search, unless that is turned off`() {
+        fun opened(): Boolean {
+            service.onAction(KeyAction.Settings)
+            return shadowOf(service).nextStartedActivity.getBooleanExtra(SettingsActivity.SEARCH, false)
+        }
+        assertTrue(opened())
+        PreferenceManager.getDefaultSharedPreferences(service).edit().putBoolean(SettingsSpec.SETTINGS_SEARCH.key, false).commit()
+        open(InputType.TYPE_CLASS_TEXT)
+        assertFalse(opened())
     }
 }
